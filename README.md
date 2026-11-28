@@ -1,0 +1,258 @@
+# Golinks
+
+自托管 URL 短链系统. 单用户模式, 所有管理操作必须登录后使用. 后端使用 Go 和 Gin, 数据存储使用 PostgreSQL, Redis 是可选的重定向缓存, 前端使用 React 并以纯 CSR 方式构建后嵌入 Go 二进制.
+
+## 特性
+
+- 多域名短链, 根据请求的 `Host` 头选择域名规则.
+- 域名级三类重定向:
+  - 基础重定向: 访问域名根路径时跳转.
+  - 404 重定向: 访问不存在的程序路由时跳转.
+  - 无效短链重定向: 访问不存在或不可用的单段短链路径时跳转.
+- 短链支持自定义路径, 也可按后台配置的规则随机生成路径.
+- 随机路径规则可配置长度范围, 字符类型和过滤字符.
+- 标题必填, 支持标签分类.
+- 搜索同时匹配目标 URL, 短链路径和标题, 并支持按域名筛选.
+- 统计页面展示短链总数, 累计点击, 近 7 天点击, 短链访问量排行和地区访问排行.
+- 统计范围支持全部, 最近 30 天, 最近 7 天和最近 24 小时.
+- 支持在设置中上传 MaxMind mmdb 格式的 GeoIP 数据库. 历史点击在后台逐条异步解析, 新访问也异步写入地区信息.
+- 地区排行使用 SVG 国旗. 台湾显示为 `中国台湾`, 香港显示为 `中国香港`, 澳门显示为 `中国澳门`, 三者均使用中国国旗.
+- 单链接重定向状态支持 `301`, `302`, `307`, `308`, 默认使用全局配置的 `302`.
+- 单链接可启用查询参数转发, 默认关闭.
+- 单链接可允许搜索引擎收录, 默认关闭. 启用后动态生成 `robots.txt` 的 `Allow` 规则, 并在重定向响应中移除 `X-Robots-Tag: noindex`.
+- 支持起始时间和过期时间, 精确到秒.
+- 支持访问次数上限.
+- 所有重定向响应设置 `Cache-Control: no-store`, 避免代理缓存影响统计和日志.
+- 访问日志异步写入 PostgreSQL, 不阻塞重定向响应.
+- 所有操作结果和校验错误使用顶部居中的 Toast 通知.
+- 未命中任何重定向的孤立请求可记录到 PostgreSQL, 可在后台关闭.
+- 访客 IP 来源可在后台选择, 未配置时使用 `HTTP_X_FORWARDED_FOR`.
+- 提供接口列出当前请求中包含 IP 的请求头, 供后台选择 IP 来源.
+- 管理账号首次访问时在 Web 界面创建, 凭据存储在 PostgreSQL.
+- Redis 只缓存重定向规则, 不存储管理数据. Redis 不可用时自动回退到 PostgreSQL.
+- 启动后异步检查 Redis 状态并把 PostgreSQL 中的域名规则与短链规则预热到 Redis.
+- Redis 可使用 `allkeys-lfu` 淘汰策略, 内存上限在后台配置.
+
+## 架构
+
+```mermaid
+flowchart LR
+    U[用户请求 /code] --> S[Golinks HTTP 服务]
+    S --> R[(Redis 重定向缓存)]
+    R -- 命中 --> D[返回重定向]
+    R -- 未命中 --> P[(PostgreSQL)]
+    P -- 查询规则 --> S
+    S -- 回填缓存 --> R
+    S --> D
+    D -. 异步写入点击日志 .-> P
+    A[管理后台] --> S
+    S -- 增删改查与设置 --> P
+    W[启动后异步预热] -- 读取规则 --> P
+    W -- 写入规则 --> R
+```
+
+- 所有管理数据, 设置, 账号, 域名, 短链, 点击日志和孤立请求日志都存储在 PostgreSQL.
+- GeoIP 数据库文件和点击的国家代码, 国家名称也存储在 PostgreSQL.
+- Redis 中的键仅为重定向缓存:
+  - `golinks:link:<code>`: 域名, 目标 URL, 重定向状态, 查询参数转发与收录标记.
+  - `golinks:domain:<host>`: 域名的三类重定向目标.
+- 前端为 Vite + React 单页应用, 构建产物通过 `//go:embed` 编译进 Go 二进制. 服务端不执行 SSR.
+
+## 快速开始
+
+### Docker Compose
+
+要求已安装 Docker 和 Docker Compose.
+
+```sh
+mkdir -p .data/postgres .data/redis
+sudo chown 70:70 .data/postgres && sudo chmod 750 .data/postgres
+sudo chown 999:1000 .data/redis && sudo chmod 750 .data/redis
+docker compose up -d --build
+```
+
+PostgreSQL 和 Redis 的数据目录分别挂载到 `./.data/postgres` 和 `./.data/redis`, 不使用 Docker 命名卷. 使用隐藏目录是为了让 Go 工具链忽略其中的数据文件.
+
+默认容器:
+
+- `shlink`: 应用, 唯一暴露端口的容器, 映射 `127.0.0.1:8080:8080`.
+- `shlink_db`: PostgreSQL.
+- `shlink_redis`: Redis.
+
+启动后访问 <http://127.0.0.1:8080>, 首次打开会要求创建管理员账号.
+
+管理界面需要使用未加入域名列表的主机访问. 默认的 `127.0.0.1:8080` 不属于短链域名. 如果把正在使用的主机加入域名列表, 根路径会按照该域名的基础重定向处理, 管理界面将无法从该主机访问.
+
+### 本地开发
+
+要求:
+
+- Go 1.26 或更高版本.
+- Node.js 24 或更高版本.
+- pnpm.
+- 可用的 PostgreSQL.
+
+初始化数据库, 默认数据库名, 用户名和密码都是 `golink`:
+
+```sql
+CREATE DATABASE golink;
+CREATE USER golink WITH PASSWORD 'golink';
+GRANT ALL PRIVILEGES ON DATABASE golink TO golink;
+```
+
+安装依赖并启动前端开发服务器:
+
+```sh
+pnpm --dir web install
+pnpm --dir web dev
+```
+
+前端开发服务器默认监听 `5173` 端口, 并把 `/api` 代理到 `http://127.0.0.1:8080`.
+
+另开终端启动后端:
+
+```sh
+go run ./cmd/golinks
+```
+
+访问 <http://127.0.0.1:5173>. 后端启动时自动执行数据库迁移.
+
+### 构建单二进制
+
+```sh
+make build
+```
+
+输出为 `bin/golinks`, 已内嵌前端构建产物. 直接构建前必须先构建前端:
+
+```sh
+pnpm --dir web build
+go build -o bin/golinks ./cmd/golinks
+```
+
+## 配置
+
+只有数据库连接, 监听参数, 时区和 Redis 启动参数通过环境变量或命令行参数传入. 其他配置均在 Web 后台编辑并存储在 PostgreSQL.
+
+命令行参数优先于环境变量.
+
+| 环境变量 | 命令行参数 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | `--database-url` | `postgresql://golink:golink@127.0.0.1:5432/golink` | PostgreSQL 连接串 |
+| `LISTEN_HOST` | `--host` | `127.0.0.1` | HTTP 监听地址 |
+| `PORT` | `--port` | `8080` | HTTP 监听端口 |
+| `TIMEZONE` | `--timezone` | `Asia/Singapore` | 统计聚合使用的 IANA 时区 |
+| `REDIS_ENABLED` | `--redis-enabled` | `false` | 是否启用 Redis 重定向缓存 |
+| `REDIS_ADDR` | `--redis-addr` | `127.0.0.1:6379` | Redis 地址 |
+| `REDIS_PASSWORD` | `--redis-secret` | 空 | Redis 密码, 无密码时留空 |
+| `REDIS_DB` | `--redis-db` | `0` | Redis 数据库编号 |
+
+容器内只监听 HTTP. 默认监听 `127.0.0.1`; 容器中需要通过环境变量设置 `LISTEN_HOST=0.0.0.0` 才能从容器外访问. 本项目的 `docker-compose.yml` 已配置该值, 并仅映射应用容器端口.
+
+### Web 后台设置
+
+- 域名管理: 添加域名, 配置基础重定向, 404 重定向和无效短链重定向.
+- 短链管理: 新建, 编辑, 删除, 搜索, 查看点击统计.
+- 路径生成规则: 最短长度, 最长长度, 数字, 大写字母, 小写字母, 过滤字符.
+  - 过滤字符使用英文逗号分隔, 例如 `i,l,L,I`.
+  - 过滤优先级最高. 如果过滤后没有剩余字符, 设置无法保存.
+- 访客 IP 来源: 从当前请求的 IP 来源候选列表中选择, 未设置时使用 `HTTP_X_FORWARDED_FOR`.
+- GeoIP 数据库: 上传 `.mmdb` 文件, 最大 256 MB. 上传后所有历史点击会在后台逐条异步解析, 新访问由异步点击日志写入地区. 未上传时统计页面提示前往设置.
+- 默认重定向状态: `301`, `302`, `307`, `308`, 默认 `302`.
+- 孤立请求记录: 控制是否把没有产生任何重定向的请求写入 `orphan_requests`.
+- Redis 内存上限: 单位 MB, `0` 表示不限制. 保存后通过 `CONFIG SET maxmemory` 和 `CONFIG SET maxmemory-policy allkeys-lfu` 应用. Redis 未启用或不允许 `CONFIG` 时仅记录日志, 不影响设置保存.
+
+管理员账号可在页面右上角的账号设置中修改. 修改账号或密码会轮换会话密钥, 其他已登录会话失效.
+
+## 短链与域名规则
+
+短链路径是单段路径, 不包含 `/` 和 `.`. 短码全局唯一, 不区分域名. 在某个域名下创建 `abc` 后, 在其他域名创建 `abc` 会返回 `403`, 前端提示冲突.
+
+请求处理顺序:
+
+1. 根据 `Host` 查找域名规则.
+2. 未加入域名列表的主机返回管理界面, API 除外.
+3. 域名根路径使用基础重定向.
+4. 单段且不含 `.` 的路径按短链解析. 不存在, 不在当前域名, 已过期, 未到起始时间或达到访问上限时使用无效短链重定向.
+5. 其他不存在的路由使用 404 重定向.
+6. 所有 `/api` 路径始终返回 JSON, 不参与域名重定向.
+
+重定向响应状态由全局默认值和单链接配置决定. 重定向响应不缓存.
+
+## Redis 行为
+
+- 默认关闭. 通过 `REDIS_ENABLED=true` 启用.
+- HTTP 服务开始监听后, 后台协程异步检查 Redis 状态.
+- Redis 可用时预热域名规则和当前可重定向的短链规则.
+- 请求先查 Redis, 命中后直接重定向并异步写入点击日志; 未命中时查询 PostgreSQL, 回填 Redis 后响应.
+- 新增, 修改, 删除短链或域名时同步更新或清理 Redis.
+- 达到访问上限或时间窗口失效后, 异步点击写入会清理对应缓存键.
+- 配置了访问次数上限的短链不进入 Redis 缓存, 重定向时同步校验并写入点击, 保证上限严格生效.
+- Redis 不可用时所有读取自动回退 PostgreSQL, HTTP 服务不受影响.
+- 缓存内存达到上限时由 Redis 按 LFU 淘汰请求频率较低的键.
+
+## API
+
+所有 `/api` 接口返回 JSON. 需要登录的接口使用 HttpOnly 会话 Cookie.
+
+| 方法 | 路径 | 认证 | 说明 |
+| --- | --- | --- | --- |
+| `GET` | `/api/setup` | 否 | 是否仍需初始化管理员 |
+| `POST` | `/api/setup` | 否 | 创建管理员并登录 |
+| `POST` | `/api/auth/login` | 否 | 登录 |
+| `POST` | `/api/auth/logout` | 否 | 退出登录 |
+| `GET` | `/api/auth/me` | 是 | 当前管理员 |
+| `PUT` | `/api/account` | 是 | 修改管理员账号或密码 |
+| `GET` | `/api/overview` | 是 | 总览计数 |
+| `GET` | `/api/stats` | 是 | 短链与地区访问排行, 支持 `range=all/30d/7d/24h` |
+| `GET` | `/api/links` | 是 | 短链列表, 支持 `q`, `domain_id`, `page`, `per_page` |
+| `POST` | `/api/links` | 是 | 创建短链 |
+| `PATCH` | `/api/links/:id` | 是 | 修改短链 |
+| `DELETE` | `/api/links/:id` | 是 | 删除短链 |
+| `GET` | `/api/links/:id/stats` | 是 | 点击统计, 支持 `days` |
+| `GET` | `/api/domains` | 是 | 域名列表 |
+| `POST` | `/api/domains` | 是 | 添加域名 |
+| `PATCH` | `/api/domains/:id` | 是 | 修改域名规则 |
+| `DELETE` | `/api/domains/:id` | 是 | 删除域名 |
+| `GET` | `/api/settings` | 是 | 读取后台设置 |
+| `PUT` | `/api/settings` | 是 | 保存后台设置 |
+| `GET` | `/api/settings/ip-sources` | 是 | 当前请求中包含 IP 的来源列表 |
+| `GET` | `/api/settings/geoip` | 是 | GeoIP 数据库状态 |
+| `POST` | `/api/settings/geoip` | 是 | 上传 GeoIP 数据库, 请求使用 multipart 字段 `file` |
+
+GeoIP 上传接口的请求体是 multipart, 响应仍为 JSON. 使用反向代理时需将请求体上限调整到至少 256 MB.
+
+其他公开路径:
+
+- `GET /healthz`: 健康检查 JSON.
+- `GET /robots.txt`: 按域名和单链接收录设置动态生成.
+- `GET /:code`: 短链重定向.
+
+未知的 `/api` 路径返回 JSON `404`, 不会触发域名 404 重定向.
+
+## 项目结构
+
+```text
+cmd/golinks/          应用入口
+internal/auth/        管理员认证与会话
+internal/cache/       Redis 重定向缓存
+internal/clientip/    访客 IP 来源解析与候选发现
+internal/clicklog/    异步点击日志写入
+internal/config/      启动配置
+internal/database/    数据库连接与迁移
+internal/geoip/       MaxMind 解析与 GeoIP 异步回填
+internal/server/      HTTP 路由与处理器
+internal/shortcode/   随机短码生成
+internal/store/       PostgreSQL 数据访问
+internal/warm/        Redis 异步预热
+web/                  React 前端
+web/dist/             前端构建产物, 编译时嵌入二进制
+```
+
+## 数据迁移
+
+服务启动时自动执行 `internal/database/migrations` 中的 SQL 迁移, 迁移记录保存在 `schema_migrations`.
+
+## 许可证
+
+MIT

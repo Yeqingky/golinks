@@ -1,0 +1,19 @@
+# Dependencies and build output
+web/node_modules/
+web/dist/*
+!web/dist/index.html
+bin/
+golinks
+
+# Local environment
+.env
+*.local
+
+# Container data
+.data/
+
+# Editor and OS files
+.idea/
+.vscode/
+.DS_Store
+*.swp

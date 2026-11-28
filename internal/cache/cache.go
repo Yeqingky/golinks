@@ -1,0 +1,248 @@
+package cache
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"strconv"
+	"sync/atomic"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+)
+
+const (
+	defaultTimeout  = 500 * time.Millisecond
+	warnInterval    = 30 * time.Second
+	linkKeyPrefix   = "golinks:link:"
+	domainKeyPrefix = "golinks:domain:"
+	allKeysPattern  = "golinks:*"
+)
+
+// ErrDisabled is returned by no-op cache checks.
+var ErrDisabled = errors.New("cache disabled")
+
+// Snapshot is the redirect data cached for a short code. The key holds the
+// path; the value carries host, target URL, redirect status and per-link flags.
+type Snapshot struct {
+	Host          string `json:"host"`
+	URL           string `json:"url"`
+	Status        int    `json:"status"`
+	ForwardQuery  bool   `json:"forward_query"`
+	AllowIndexing bool   `json:"allow_indexing"`
+}
+
+// Domain is the cached redirect rule set for one host.
+type Domain struct {
+	ID          int64  `json:"id"`
+	Host        string `json:"host"`
+	BaseURL     string `json:"base_url"`
+	NotFoundURL string `json:"not_found_url"`
+	InvalidURL  string `json:"invalid_url"`
+}
+
+// Cache abstracts the optional Redis redirect cache. Reads degrade to misses
+// when Redis is unavailable.
+type Cache interface {
+	Enabled() bool
+	Get(ctx context.Context, code string) (Snapshot, bool)
+	Set(ctx context.Context, code string, snapshot Snapshot, ttl time.Duration) error
+	Delete(ctx context.Context, code string) error
+	GetDomain(ctx context.Context, host string) (Domain, bool)
+	SetDomain(ctx context.Context, domain Domain) error
+	DeleteDomain(ctx context.Context, host string) error
+	DeleteAll(ctx context.Context) error
+	Check(ctx context.Context) error
+	ConfigureMemory(ctx context.Context, maxMemoryMB int) error
+	Close() error
+}
+
+// Options are the Redis startup settings.
+type Options struct {
+	Enabled  bool
+	Addr     string
+	Password string
+	DB       int
+}
+
+// New returns a Redis-backed cache or a no-op cache. Redis availability is
+// checked in the background so HTTP serving can start immediately.
+func New(opts Options, logger *slog.Logger) Cache {
+	if !opts.Enabled {
+		return noopCache{}
+	}
+	client := redis.NewClient(&redis.Options{
+		Addr:         opts.Addr,
+		Password:     opts.Password,
+		DB:           opts.DB,
+		DialTimeout:  2 * time.Second,
+		ReadTimeout:  defaultTimeout,
+		WriteTimeout: defaultTimeout,
+	})
+	return &redisCache{client: client, logger: logger}
+}
+
+type redisCache struct {
+	client   *redis.Client
+	logger   *slog.Logger
+	lastWarn atomic.Int64
+}
+
+func (c *redisCache) Enabled() bool {
+	return true
+}
+
+func (c *redisCache) Get(ctx context.Context, code string) (Snapshot, bool) {
+	raw, err := c.client.Get(ctx, key(code)).Bytes()
+	if err != nil {
+		if err != redis.Nil {
+			c.warn("redis get failed", code, err)
+		}
+		return Snapshot{}, false
+	}
+	var snapshot Snapshot
+	if err := json.Unmarshal(raw, &snapshot); err != nil {
+		c.warn("redis cached value is invalid", code, err)
+		_ = c.client.Del(ctx, key(code)).Err()
+		return Snapshot{}, false
+	}
+	return snapshot, true
+}
+
+func (c *redisCache) Set(ctx context.Context, code string, snapshot Snapshot, ttl time.Duration) error {
+	raw, err := json.Marshal(snapshot)
+	if err != nil {
+		return err
+	}
+	if err := c.client.Set(ctx, key(code), raw, ttl).Err(); err != nil {
+		c.warn("redis set failed", code, err)
+		return err
+	}
+	return nil
+}
+
+func (c *redisCache) Delete(ctx context.Context, code string) error {
+	if err := c.client.Del(ctx, key(code)).Err(); err != nil {
+		c.warn("redis delete failed", code, err)
+		return err
+	}
+	return nil
+}
+
+func (c *redisCache) GetDomain(ctx context.Context, host string) (Domain, bool) {
+	raw, err := c.client.Get(ctx, domainKey(host)).Bytes()
+	if err != nil {
+		if err != redis.Nil {
+			c.warn("redis domain get failed", host, err)
+		}
+		return Domain{}, false
+	}
+	var domain Domain
+	if err := json.Unmarshal(raw, &domain); err != nil {
+		c.warn("redis cached domain is invalid", host, err)
+		_ = c.client.Del(ctx, domainKey(host)).Err()
+		return Domain{}, false
+	}
+	return domain, true
+}
+
+func (c *redisCache) SetDomain(ctx context.Context, domain Domain) error {
+	raw, err := json.Marshal(domain)
+	if err != nil {
+		return err
+	}
+	if err := c.client.Set(ctx, domainKey(domain.Host), raw, 0).Err(); err != nil {
+		c.warn("redis domain set failed", domain.Host, err)
+		return err
+	}
+	return nil
+}
+
+func (c *redisCache) DeleteDomain(ctx context.Context, host string) error {
+	if err := c.client.Del(ctx, domainKey(host)).Err(); err != nil {
+		c.warn("redis domain delete failed", host, err)
+		return err
+	}
+	return nil
+}
+
+func (c *redisCache) DeleteAll(ctx context.Context) error {
+	var cursor uint64
+	for {
+		keys, next, err := c.client.Scan(ctx, cursor, allKeysPattern, 500).Result()
+		if err != nil {
+			c.warn("redis scan failed", "", err)
+			return err
+		}
+		if len(keys) > 0 {
+			if err := c.client.Del(ctx, keys...).Err(); err != nil {
+				c.warn("redis bulk delete failed", "", err)
+				return err
+			}
+		}
+		cursor = next
+		if cursor == 0 {
+			return nil
+		}
+	}
+}
+
+func (c *redisCache) Check(ctx context.Context) error {
+	if err := c.client.Ping(ctx).Err(); err != nil {
+		c.warn("redis ping failed", "", err)
+		return err
+	}
+	return nil
+}
+
+func (c *redisCache) ConfigureMemory(ctx context.Context, maxMemoryMB int) error {
+	if maxMemoryMB < 0 {
+		return errors.New("max memory must not be negative")
+	}
+	bytes := int64(maxMemoryMB) * 1024 * 1024
+	if err := c.client.ConfigSet(ctx, "maxmemory", strconv.FormatInt(bytes, 10)).Err(); err != nil {
+		return err
+	}
+	if err := c.client.ConfigSet(ctx, "maxmemory-policy", "allkeys-lfu").Err(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (c *redisCache) Close() error {
+	return c.client.Close()
+}
+
+func (c *redisCache) warn(message, code string, err error) {
+	now := time.Now().Unix()
+	last := c.lastWarn.Load()
+	if now-last < int64(warnInterval.Seconds()) {
+		return
+	}
+	if c.lastWarn.CompareAndSwap(last, now) {
+		c.logger.Warn(message, "code", code, "error", err)
+	}
+}
+
+type noopCache struct{}
+
+func (noopCache) Enabled() bool                                              { return false }
+func (noopCache) Get(context.Context, string) (Snapshot, bool)               { return Snapshot{}, false }
+func (noopCache) Set(context.Context, string, Snapshot, time.Duration) error { return nil }
+func (noopCache) Delete(context.Context, string) error                       { return nil }
+func (noopCache) SetDomain(context.Context, Domain) error                    { return nil }
+func (noopCache) GetDomain(context.Context, string) (Domain, bool)           { return Domain{}, false }
+func (noopCache) DeleteDomain(context.Context, string) error                 { return nil }
+func (noopCache) DeleteAll(context.Context) error                            { return nil }
+func (noopCache) Check(context.Context) error                                { return ErrDisabled }
+func (noopCache) ConfigureMemory(context.Context, int) error                 { return nil }
+func (noopCache) Close() error                                               { return nil }
+
+func key(code string) string {
+	return linkKeyPrefix + code
+}
+
+func domainKey(host string) string {
+	return domainKeyPrefix + host
+}

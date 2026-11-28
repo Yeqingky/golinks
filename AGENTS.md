@@ -1,0 +1,134 @@
+# AGENTS.md
+
+## 项目概况
+
+Golinks 是一个单用户自托管短链系统. 后端为 Go + Gin, 数据全部存储在 PostgreSQL, Redis 仅作为可选的重定向缓存, 前端为 React + Vite 的单页应用, 以纯 CSR 方式运行, 构建产物通过 `//go:embed` 嵌入 Go 二进制.
+
+项目只有一个管理员账号. 管理员通过首次访问 Web 界面创建, 账号和密码存储在 PostgreSQL. 所有管理接口和页面都必须登录后使用, 不提供注册或多用户能力.
+
+## 技术栈
+
+- 后端: Go 1.26+, Gin, pgx, golang-jwt, bcrypt, maxminddb-golang.
+- 数据库: PostgreSQL.
+- 缓存: Redis, 可选.
+- 前端: React 19, TypeScript, Tailwind CSS 4, Vite.
+- 构建: pnpm, Docker, Docker Compose.
+
+## 目录结构
+
+- `cmd/golinks/`: 应用入口, HTTP 服务生命周期, Redis 预热启动.
+- `internal/auth/`: 单管理员认证, 密码哈希, 会话.
+- `internal/cache/`: Redis 重定向缓存, 域名与短链规则.
+- `internal/clientip/`: 访客 IP 来源解析和请求头候选发现.
+- `internal/clicklog/`: 异步点击日志队列.
+- `internal/config/`: 启动环境变量和命令行参数.
+- `internal/database/`: PostgreSQL 连接和迁移.
+- `internal/geoip/`: MaxMind 解析, GeoIP 数据库装载和历史点击异步回填.
+- `internal/server/`: HTTP 路由, API, 重定向, 域名规则.
+- `internal/shortcode/`: 可配置随机短码生成.
+- `internal/store/`: PostgreSQL 数据访问.
+- `internal/warm/`: 启动后异步预热 Redis.
+- `web/`: React 前端源码.
+- `web/dist/`: 前端构建产物, 编译时嵌入二进制.
+
+## 常用命令
+
+```sh
+pnpm --dir web install --frozen-lockfile
+pnpm --dir web dev
+pnpm --dir web build
+go test ./...
+go vet ./...
+go build ./...
+make build
+docker compose up -d --build
+```
+
+构建二进制前必须先构建前端, 或直接使用 `make build`. Docker 构建会自动先构建前端.
+
+Docker Compose 使用 `./.data/postgres` 和 `./.data/redis` 两个隐藏目录作为绑定挂载. 不要把数据库或 Redis 数据目录放在仓库中的普通命名目录, Go 的 `./...` 包遍历会进入这些目录并因权限失败.
+
+## 启动配置
+
+只有以下启动参数允许来自环境变量或命令行参数:
+
+- `DATABASE_URL` / `--database-url`.
+- `LISTEN_HOST` / `--host`, 默认 `127.0.0.1`.
+- `PORT` / `--port`, 默认 `8080`.
+- `TIMEZONE` / `--timezone`, 默认 `Asia/Singapore`.
+- `REDIS_ENABLED` / `--redis-enabled`, 默认 `false`.
+- `REDIS_ADDR` / `--redis-addr`.
+- `REDIS_PASSWORD` / `--redis-secret`.
+- `REDIS_DB` / `--redis-db`.
+
+其他设置必须通过 Web 后台编辑并存储在 PostgreSQL, 不允许重新引入管理员账号, 会话密钥, 默认域名或随机路径规则的环境变量.
+
+## 数据与缓存
+
+- PostgreSQL 是唯一数据源, 存储管理员, 域名, 短链, 设置, 点击日志, 孤立请求日志, GeoIP 数据库文件和点击国家信息.
+- Redis 只允许缓存重定向规则:
+  - 短链规则: 域名, 路径, 目标 URL, 重定向状态, 查询参数转发和收录标记.
+  - 域名规则: 基础重定向, 404 重定向, 无效短链重定向.
+- Redis 不存储管理数据或设置.
+- HTTP 服务开始监听后, 通过后台协程检查 Redis 并异步预热规则.
+- Redis 读取失败时回退 PostgreSQL, 不得导致 HTTP 服务不可用.
+- 新增, 修改, 删除短链或域名后必须同步更新或清理对应缓存.
+- 达到访问上限或时间窗口失效后, 异步点击写入负责清理缓存键.
+- Redis 内存上限和 `allkeys-lfu` 淘汰策略由后台设置应用.
+
+## 重定向规则
+
+- 通过 `Host` 请求头归一化后匹配域名, 不使用外部配置决定当前域名.
+- 已加入系统的域名:
+  - 根路径使用基础重定向.
+  - 单段且不含 `.` 的路径按短链解析.
+  - 不存在的短链使用无效短链重定向.
+  - 其他不存在的路由使用 404 重定向.
+- 未加入系统的主机提供管理界面.
+- 所有 `/api` 路径始终返回 JSON, 未知 API 路径直接返回 JSON `404`, 不参与域名 404 重定向.
+- 短码全局唯一, 跨域名冲突时返回 `403`.
+- 所有重定向响应必须设置 `Cache-Control: no-store`.
+- 支持 `301`, `302`, `307`, `308`. 默认 `302`, 单链接可覆盖全局默认.
+- 标题必填, 标签可选.
+- 查询参数转发和搜索引擎收录均按单链接配置, 默认关闭.
+
+## 统计与地区
+
+- 侧边栏在短链管理上方提供统计页面. 短链总数, 累计点击和近 7 天点击只在该页面展示.
+- 短链访问排行和地区访问排行均使用用户选择的统计范围: 全部, 最近 30 天, 最近 7 天, 最近 24 小时.
+- 排行数据来自 PostgreSQL, 不写入 Redis.
+- GeoIP 数据库使用 MaxMind mmdb 格式, 文件存储在 PostgreSQL, 不得改为写入 Redis.
+- 设置页提供 GeoIP 数据库上传, 单个文件最大 256 MB. 上传后必须异步逐条回填历史点击的国家信息.
+- 新点击的国家解析在异步点击日志链路中完成; 配置了访问次数上限的短链除外, 该路径为同步写入以保证上限严格生效.
+- 未配置 GeoIP 数据库时, 地区排行区域显示前往设置的上传引导.
+- 台湾显示为 `中国台湾`, 香港显示为 `中国香港`, 澳门显示为 `中国澳门`, 三者国旗使用中国国旗. 其它国家使用对应 SVG 国旗, 国旗资源来自 `country-flag-icons`.
+- 国家显示和国旗逻辑集中在 `web/src/lib/country.ts`, 不允许散落到页面中.
+
+## 日志
+
+- 点击日志通过内存队列异步写入 PostgreSQL, 不得阻塞重定向响应.
+- 孤立请求记录可在 Web 后台关闭.
+- 关闭服务时应尽量排空点击队列.
+
+## 前端
+
+- 前端必须保持纯 CSR, 不得引入 SSR 或服务端渲染框架.
+- 复用一个集中的共享组件目录 `web/src/components/ui.tsx` 和图标目录 `web/src/components/icons.tsx`.
+- 所有操作结果和校验错误使用顶部居中的 Toast 通知, 不使用内联成功提示或表单内错误条. Toast 由 `web/src/components/toast.tsx` 统一提供.
+- 统计页支持范围切换, 排行使用条形图. 国旗使用 SVG 资源, 不使用可能无法显示的国家旗帜 emoji.
+- 复用现有页面模式和视觉规范, 不新增需求之外的 UI 元素或说明文字.
+- 管理页面只允许在未配置为短链域名的 Host 上访问, 这是当前架构的预期行为.
+- 不要提交 `web/node_modules` 或构建资源; `web/dist/index.html` 作为未构建占位文件保留.
+
+## 数据库迁移
+
+- 迁移文件位于 `internal/database/migrations`, 按文件名顺序自动执行.
+- 新增表或字段必须添加新迁移文件, 不得修改已在已发布版本中使用过的迁移.
+- 迁移记录表为 `schema_migrations`.
+
+## 提交规范
+
+- 每次代码或行为变更必须同步更新 `AGENTS.md`, `README.md` 和 `CHANGELOG.md` 中受影响的内容.
+- 变更日志写入 `CHANGELOG.md` 顶部最新的 `-rc` 版本段落.
+- 不把 README 用作变更日志.
+- Git 提交身份使用全局配置.

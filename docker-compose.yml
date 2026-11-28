@@ -1,0 +1,68 @@
+services:
+  shlink:
+    build: .
+    container_name: shlink
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://golink:golink@shlink_db:5432/golink
+      LISTEN_HOST: 0.0.0.0
+      PORT: 8080
+      TIMEZONE: Asia/Singapore
+      REDIS_ENABLED: "true"
+      REDIS_ADDR: shlink_redis:6379
+      REDIS_PASSWORD: ""
+      REDIS_DB: 0
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      shlink_db:
+        condition: service_healthy
+      shlink_redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://127.0.0.1:8080/healthz",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  shlink_db:
+    image: postgres:17-alpine
+    container_name: shlink_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: golink
+      POSTGRES_USER: golink
+      POSTGRES_PASSWORD: golink
+    volumes:
+      - ./.data/postgres:/var/lib/postgresql/data
+      # mkdir -p .data/postgres
+      # chown 70:70 .data/postgres && chmod 750 .data/postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U golink -d golink"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  shlink_redis:
+    image: redis:7-alpine
+    container_name: shlink_redis
+    restart: unless-stopped
+    volumes:
+      - ./.data/redis:/data
+      # mkdir -p .data/redis
+      # chown 999:1000 .data/redis && chmod 750 .data/redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
