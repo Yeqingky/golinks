@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.1.0-rc.1
+## v0.1.0
 
 - 初始化 Golinks 自托管短链系统.
 - 添加 Go + Gin 后端, PostgreSQL 数据存储和自动数据库迁移.
