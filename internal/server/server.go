@@ -52,9 +52,10 @@ type Server struct {
 	webFS      fs.FS
 	timezone   *time.Location
 
-	settingsMu sync.RWMutex
-	settings   store.Settings
-	geo        *geoip.Service
+	settingsMu  sync.RWMutex
+	settings    store.Settings
+	geo         *geoip.Service
+	authLimiter *authRateLimiter
 }
 
 // NewRouter builds the Gin engine.
@@ -68,16 +69,17 @@ func NewRouter(deps Deps) (*gin.Engine, error) {
 		settings = store.DefaultSettings()
 	}
 	s := &Server{
-		store:      deps.Store,
-		cache:      deps.Cache,
-		clicks:     deps.Clicks,
-		auth:       deps.Auth,
-		logger:     logger,
-		fileServer: http.FileServer(http.FS(deps.WebFS)),
-		webFS:      deps.WebFS,
-		timezone:   deps.Timezone,
-		settings:   settings,
-		geo:        deps.Geo,
+		store:       deps.Store,
+		cache:       deps.Cache,
+		clicks:      deps.Clicks,
+		auth:        deps.Auth,
+		logger:      logger,
+		fileServer:  http.FileServer(http.FS(deps.WebFS)),
+		webFS:       deps.WebFS,
+		timezone:    deps.Timezone,
+		settings:    settings,
+		geo:         deps.Geo,
+		authLimiter: newAuthRateLimiter(),
 	}
 	if s.timezone == nil {
 		s.timezone = time.UTC
@@ -110,8 +112,8 @@ func NewRouter(deps Deps) (*gin.Engine, error) {
 
 	api := r.Group("/api")
 	api.GET("/setup", s.setupStatus)
-	api.POST("/setup", s.setup)
-	api.POST("/auth/login", s.login)
+	api.POST("/setup", s.rateLimitAuth("setup"), s.setup)
+	api.POST("/auth/login", s.rateLimitAuth("login"), s.login)
 	api.POST("/auth/logout", s.logout)
 
 	protected := api.Group("")

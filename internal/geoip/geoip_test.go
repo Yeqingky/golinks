@@ -26,7 +26,7 @@ func TestCountryFromIPinfoRecordMissingCode(t *testing.T) {
 	}
 }
 
-func TestInitialRetryDelay(t *testing.T) {
+func TestRetryDelay(t *testing.T) {
 	tests := []struct {
 		attempt int
 		want    time.Duration
@@ -38,8 +38,8 @@ func TestInitialRetryDelay(t *testing.T) {
 		{8, time.Hour},
 	}
 	for _, test := range tests {
-		if got := initialRetryDelay(test.attempt); got != test.want {
-			t.Fatalf("initialRetryDelay(%d) = %s, want %s", test.attempt, got, test.want)
+		if got := retryDelay(test.attempt); got != test.want {
+			t.Fatalf("retryDelay(%d) = %s, want %s", test.attempt, got, test.want)
 		}
 	}
 }

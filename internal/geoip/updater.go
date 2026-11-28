@@ -72,7 +72,7 @@ func (u *Updater) Run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		delay := initialRetryDelay(attempt)
+		delay := retryDelay(attempt)
 		attempt++
 		u.logger.Warn("geoip initial check failed; retrying", "delay", delay.String())
 		if !wait(ctx, delay) {
@@ -92,7 +92,7 @@ func (u *Updater) Run(ctx context.Context) {
 	}
 }
 
-func initialRetryDelay(attempt int) time.Duration {
+func retryDelay(attempt int) time.Duration {
 	switch attempt {
 	case 0:
 		return time.Minute
