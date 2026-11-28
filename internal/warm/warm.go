@@ -72,6 +72,11 @@ func (w *Warmer) warm(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Remove entries left by earlier processes. Legacy link entries were written
+	// without a TTL, so a stale target could otherwise survive indefinitely.
+	if err := w.Cache.DeleteAll(ctx); err != nil {
+		return err
+	}
 	for _, domain := range domains {
 		rule := cache.Domain{
 			ID:          domain.ID,
@@ -96,12 +101,9 @@ func (w *Warmer) warm(ctx context.Context) error {
 			break
 		}
 		for _, entry := range entries {
-			ttl := time.Duration(0)
-			if entry.ExpiresAt != nil {
-				ttl = time.Until(*entry.ExpiresAt)
-				if ttl <= 0 {
-					continue
-				}
+			ttl := cache.LinkTTL(entry.ExpiresAt, time.Now())
+			if ttl <= 0 {
+				continue
 			}
 			snapshot := cache.Snapshot{
 				Host:          entry.DomainHost,
@@ -109,6 +111,7 @@ func (w *Warmer) warm(ctx context.Context) error {
 				Status:        entry.Status,
 				ForwardQuery:  entry.ForwardQuery,
 				AllowIndexing: entry.AllowIndexing,
+				ExpiresAt:     entry.ExpiresAt,
 			}
 			if err := w.Cache.Set(ctx, entry.Code, snapshot, ttl); err != nil {
 				return err

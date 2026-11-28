@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Yeqingky/golinks/internal/cache"
 	"github.com/Yeqingky/golinks/internal/shortcode"
 	"github.com/Yeqingky/golinks/internal/store"
 	"github.com/gin-gonic/gin"
@@ -357,18 +358,27 @@ func (s *Server) linkStats(c *gin.Context) {
 }
 
 func (s *Server) syncLinkCache(ctx context.Context, link store.Link) {
+	// Remove the previous rule first. If the following SET fails, the redirect
+	// falls back to PostgreSQL instead of keeping the old target until the
+	// entry's TTL expires.
+	if err := s.cache.Delete(ctx, link.Code); err != nil {
+		s.logger.Warn("evict link cache before mutation failed", "code", link.Code, "error", err)
+	}
 	// Click-limited links stay out of Redis so the limit can be enforced
 	// synchronously at redirect time.
 	if link.MaxClicks != nil || !linkActive(link) {
-		if err := s.cache.Delete(ctx, link.Code); err != nil {
-			s.logger.Warn("evict inactive link failed", "code", link.Code, "error", err)
-		}
 		return
 	}
-	ttl := timeUntilExpiry(link.ExpiresAt)
+	ttl := cache.LinkTTL(link.ExpiresAt, time.Now())
+	if ttl <= 0 {
+		return
+	}
 	snapshot := snapshotFromLink(link, s.currentSettings())
 	if err := s.cache.Set(ctx, link.Code, snapshot, ttl); err != nil {
 		s.logger.Warn("cache link after mutation failed", "code", link.Code, "error", err)
+		if derr := s.cache.Delete(ctx, link.Code); derr != nil {
+			s.logger.Warn("evict link cache after write failure failed", "code", link.Code, "error", derr)
+		}
 	}
 }
 

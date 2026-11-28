@@ -18,19 +18,41 @@ const (
 	linkKeyPrefix   = "golinks:link:"
 	domainKeyPrefix = "golinks:domain:"
 	allKeysPattern  = "golinks:*"
+
+	// MaxLinkTTL bounds every redirect entry. A failed invalidation or write
+	// must not keep serving an old target until Redis is restarted.
+	MaxLinkTTL = 5 * time.Minute
 )
 
 // ErrDisabled is returned by no-op cache checks.
 var ErrDisabled = errors.New("cache disabled")
 
 // Snapshot is the redirect data cached for a short code. The key holds the
-// path; the value carries host, target URL, redirect status and per-link flags.
+// path; the value carries host, target URL, redirect status, per-link flags and
+// expiry.
 type Snapshot struct {
-	Host          string `json:"host"`
-	URL           string `json:"url"`
-	Status        int    `json:"status"`
-	ForwardQuery  bool   `json:"forward_query"`
-	AllowIndexing bool   `json:"allow_indexing"`
+	Host          string     `json:"host"`
+	URL           string     `json:"url"`
+	Status        int        `json:"status"`
+	ForwardQuery  bool       `json:"forward_query"`
+	AllowIndexing bool       `json:"allow_indexing"`
+	ExpiresAt     *time.Time `json:"expires_at,omitempty"`
+}
+
+// LinkTTL returns a Redis lifetime no longer than MaxLinkTTL. A value of zero
+// means the link is already expired and must not be cached.
+func LinkTTL(expiresAt *time.Time, now time.Time) time.Duration {
+	if expiresAt == nil {
+		return MaxLinkTTL
+	}
+	ttl := expiresAt.Sub(now)
+	if ttl <= 0 {
+		return 0
+	}
+	if ttl > MaxLinkTTL {
+		return MaxLinkTTL
+	}
+	return ttl
 }
 
 // Domain is the cached redirect rule set for one host.
@@ -111,6 +133,12 @@ func (c *redisCache) Get(ctx context.Context, code string) (Snapshot, bool) {
 }
 
 func (c *redisCache) Set(ctx context.Context, code string, snapshot Snapshot, ttl time.Duration) error {
+	if ttl <= 0 {
+		return errors.New("link cache ttl must be positive")
+	}
+	if ttl > MaxLinkTTL {
+		ttl = MaxLinkTTL
+	}
 	raw, err := json.Marshal(snapshot)
 	if err != nil {
 		return err

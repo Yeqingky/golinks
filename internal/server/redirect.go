@@ -121,9 +121,14 @@ func (s *Server) shortLink(c *gin.Context) {
 
 	snapshot, ok := s.cache.Get(c.Request.Context(), code)
 	if ok && snapshot.Host == host {
-		s.enqueueClick(c, code)
-		s.redirectLink(c, snapshot)
-		return
+		if snapshot.ExpiresAt == nil || snapshot.ExpiresAt.After(time.Now()) {
+			s.enqueueClick(c, code)
+			s.redirectLink(c, snapshot)
+			return
+		}
+		if err := s.cache.Delete(c.Request.Context(), code); err != nil {
+			s.logger.Warn("evict expired link cache failed", "code", code, "error", err)
+		}
 	}
 
 	link, err := s.store.GetLinkByCode(c.Request.Context(), code)
@@ -164,9 +169,14 @@ func (s *Server) shortLink(c *gin.Context) {
 		return
 	}
 
-	ttl := timeUntilExpiry(link.ExpiresAt)
-	if err := s.cache.Set(c.Request.Context(), code, snapshot, ttl); err != nil {
-		s.logger.Warn("cache short link failed", "code", code, "error", err)
+	ttl := cache.LinkTTL(link.ExpiresAt, time.Now())
+	if ttl > 0 {
+		if err := s.cache.Set(c.Request.Context(), code, snapshot, ttl); err != nil {
+			s.logger.Warn("cache short link failed", "code", code, "error", err)
+			if derr := s.cache.Delete(c.Request.Context(), code); derr != nil {
+				s.logger.Warn("evict short link after cache write failure failed", "code", code, "error", derr)
+			}
+		}
 	}
 	s.enqueueClick(c, code)
 	s.redirectLink(c, snapshot)
@@ -336,6 +346,7 @@ func snapshotFromLink(link store.Link, settings store.Settings) cache.Snapshot {
 		Status:        status,
 		ForwardQuery:  link.ForwardQuery,
 		AllowIndexing: link.AllowIndexing,
+		ExpiresAt:     link.ExpiresAt,
 	}
 }
 
@@ -348,17 +359,6 @@ func linkActive(link store.Link) bool {
 		return false
 	}
 	return link.MaxClicks == nil || link.ClickCount < *link.MaxClicks
-}
-
-func timeUntilExpiry(expiresAt *time.Time) time.Duration {
-	if expiresAt == nil {
-		return 0
-	}
-	ttl := time.Until(*expiresAt)
-	if ttl <= 0 {
-		return 0
-	}
-	return ttl
 }
 
 func buildRedirectURL(target, rawQuery string, forward bool) string {
