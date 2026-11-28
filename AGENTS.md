@@ -132,6 +132,7 @@ Docker Compose 使用 `./data/postgres`, `./data/redis` 和 `./data/geoip` 三�
 - 前端必须保持纯 CSR, 不得引入 SSR 或服务端渲染框架.
 - 复用一个集中的共享组件目录 `web/src/components/ui.tsx` 和图标目录 `web/src/components/icons.tsx`.
 - 所有操作结果和校验错误使用顶部居中的 Toast 通知, 不使用内联成功提示或表单内错误条. Toast 由 `web/src/components/toast.tsx` 统一提供.
+- 前端 API 请求和响应体读取共用 10 秒超时, 网络失败, 超时和无效 JSON 响应必须进入错误处理; 设置页加载失败时停止加载动画, 通过 Toast 提示并允许重试.
 - 统计页支持范围切换, 排行使用条形图. 国旗使用 SVG 资源, 不使用可能无法显示的国家旗帜 emoji.
 - 复用现有页面模式和视觉规范, 不新增需求之外的 UI 元素或说明文字.
 - 管理页面只允许在未配置为短链域名的 Host 上访问, 这是当前架构的预期行为.

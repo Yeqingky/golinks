@@ -38,29 +38,42 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers.set('Content-Type', 'application/json')
   }
 
-  let response: Response
+  const timeout = AbortSignal.timeout(10_000)
+  const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout
   try {
-    response = await fetch(path, {
+    const response = await fetch(path, {
       ...init,
       headers,
       credentials: 'same-origin',
+      signal,
     })
-  } catch {
-    throw new ApiError('无法连接服务器', 0)
-  }
 
-  if (response.status === 204) {
-    return undefined as T
-  }
+    if (response.status === 204) {
+      return undefined as T
+    }
 
-  const data = await response.json().catch(() => null)
-  if (response.status === 401) {
-    throw new UnauthorizedError(data?.error ?? '登录状态已失效')
+    const data = await response.json().catch((error: unknown) => {
+      if (signal.aborted) {
+        throw error
+      }
+      return null
+    })
+    if (response.status === 401) {
+      throw new UnauthorizedError(data?.error ?? '登录状态已失效')
+    }
+    if (!response.ok) {
+      throw new ApiError(data?.error ?? `请求失败 (${response.status})`, response.status)
+    }
+    if (data === null) {
+      throw new ApiError('服务器返回了无效响应', response.status)
+    }
+    return data as T
+  } catch (error) {
+    if (error instanceof ApiError) {
+      throw error
+    }
+    throw new ApiError(timeout.aborted ? '请求超时, 请重试' : '无法连接服务器', 0)
   }
-  if (!response.ok) {
-    throw new ApiError(data?.error ?? `请求失败 (${response.status})`, response.status)
-  }
-  return data as T
 }
 
 export const api = {
