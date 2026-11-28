@@ -3,7 +3,7 @@ web/node_modules/
 web/dist/*
 !web/dist/index.html
 bin/
-golinks
+/golinks
 
 # Local environment
 .env
