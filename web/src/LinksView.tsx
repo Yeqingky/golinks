@@ -202,36 +202,36 @@ export function LinksView({ onUnauthorized, onManageDomains }: LinksViewProps) {
             </tbody>
           </table>
         </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-xs text-muted">
-          <span>共 {formatNumber(total)} 条</span>
-          {total > 0 ? (
-            <div className="flex items-center gap-2">
-              <span>
-                第 {page} / {totalPages} 页
-              </span>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setPage((value) => Math.max(1, value - 1))}
-                disabled={page <= 1 || loading}
-              >
-                <IcChevronLeft className="h-3.5 w-3.5" />
-                上一页
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setPage((value) => Math.min(totalPages, value + 1))}
-                disabled={page >= totalPages || loading}
-              >
-                下一页
-                <IcChevronRight className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          ) : null}
-        </div>
       </Card>
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-muted">
+        <span>共 {formatNumber(total)} 条</span>
+        {total > 0 ? (
+          <div className="flex items-center gap-2">
+            <span>
+              第 {page} / {totalPages} 页
+            </span>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setPage((value) => Math.max(1, value - 1))}
+              disabled={page <= 1 || loading}
+            >
+              <IcChevronLeft className="h-3.5 w-3.5" />
+              上一页
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setPage((value) => Math.min(totalPages, value + 1))}
+              disabled={page >= totalPages || loading}
+            >
+              下一页
+              <IcChevronRight className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        ) : null}
+      </div>
 
       {dialog?.kind === 'create' ? (
         <LinkDialog
