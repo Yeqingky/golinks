@@ -80,7 +80,8 @@ func (s *Server) index(c *gin.Context) {
 		return
 	}
 	if !found {
-		s.serveIndex(c)
+		c.Header("Cache-Control", "no-store")
+		c.Redirect(http.StatusFound, "/admin")
 		return
 	}
 	if domain.BaseURL == "" {
@@ -88,6 +89,10 @@ func (s *Server) index(c *gin.Context) {
 		return
 	}
 	s.fallbackRedirect(c, domain.BaseURL)
+}
+
+func (s *Server) admin(c *gin.Context) {
+	s.serveIndex(c)
 }
 
 func (s *Server) asset(c *gin.Context) {
@@ -190,7 +195,7 @@ func (s *Server) handleInvalidShortLink(c *gin.Context, host string) {
 		return
 	}
 	if !found {
-		s.serveIndexOr404(c)
+		s.notFound(c)
 		return
 	}
 	if domain.InvalidURL != "" {
@@ -207,7 +212,7 @@ func (s *Server) handleDomainNotFound(c *gin.Context, host string) {
 		return
 	}
 	if !found {
-		s.serveIndexOr404(c)
+		s.notFound(c)
 		return
 	}
 	s.domainNotFound(c, domain)
@@ -221,9 +226,9 @@ func (s *Server) domainNotFound(c *gin.Context, domain cache.Domain) {
 	s.renderNotFound(c, &domain, notFoundPage, http.StatusNotFound)
 }
 
-func (s *Server) serveIndexOr404(c *gin.Context) {
+func (s *Server) notFound(c *gin.Context) {
 	if c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead {
-		s.serveIndex(c)
+		c.String(http.StatusNotFound, "资源不存在")
 		return
 	}
 	jsonError(c, http.StatusNotFound, "资源不存在")

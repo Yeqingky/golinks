@@ -27,6 +27,7 @@ var (
 	codePattern     = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 	hostnamePattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$`)
 	reservedCodes   = map[string]struct{}{
+		"admin":   {},
 		"api":     {},
 		"assets":  {},
 		"healthz": {},

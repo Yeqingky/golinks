@@ -141,6 +141,10 @@ func NewRouter(deps Deps) (*gin.Engine, error) {
 
 	r.GET("/", s.index)
 	r.HEAD("/", s.index)
+	r.GET("/admin", s.admin)
+	r.HEAD("/admin", s.admin)
+	r.GET("/admin/", s.admin)
+	r.HEAD("/admin/", s.admin)
 	r.GET("/assets/*filepath", s.asset)
 	r.HEAD("/assets/*filepath", s.asset)
 	r.GET("/favicon.svg", s.asset)
@@ -244,11 +248,7 @@ func (s *Server) noRoute(c *gin.Context) {
 		s.domainNotFound(c, domain)
 		return
 	}
-	if c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead {
-		s.serveIndex(c)
-		return
-	}
-	jsonError(c, http.StatusNotFound, "资源不存在")
+	s.notFound(c)
 }
 
 func isAPIPath(path string) bool {

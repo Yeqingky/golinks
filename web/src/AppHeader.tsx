@@ -10,7 +10,7 @@ export function AppHeader({ username, onSettings, onLogout }: AppHeaderProps) {
   return (
     <header className="sticky top-0 z-20 bg-nav text-white shadow-sm">
       <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-3 px-4">
-        <a href="/" className="flex items-center gap-2 text-white no-underline">
+        <a href="/admin" className="flex items-center gap-2 text-white no-underline">
           <span className="flex h-7 w-7 items-center justify-center rounded-md bg-white/10 ring-1 ring-white/15">
             <IcLogo className="h-4 w-4" />
           </span>

@@ -31,7 +31,7 @@ func TestValidateCustomCode(t *testing.T) {
 		}
 	}
 
-	invalid := []string{"", "my.code", "API", "assets", "healthz", "with space", "a/b"}
+	invalid := []string{"", "my.code", "API", "admin", "assets", "healthz", "with space", "a/b"}
 	for _, code := range invalid {
 		if _, err := validateCustomCode(code); err == nil {
 			t.Fatalf("validateCustomCode(%q) accepted invalid input", code)
