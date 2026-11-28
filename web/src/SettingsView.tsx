@@ -6,7 +6,6 @@ import {
   Button,
   Card,
   CheckboxField,
-  ErrorAlert,
   Input,
   Label,
   PageHeader,
@@ -69,6 +68,7 @@ export function SettingsView({ onUnauthorized }: SettingsViewProps) {
   const [sources, setSources] = useState<IPSource[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
   const [submitting, setSubmitting] = useState(false)
   const { notify } = useToast()
 
@@ -78,7 +78,7 @@ export function SettingsView({ onUnauthorized }: SettingsViewProps) {
     setError('')
     Promise.all([
       api.settings(),
-      api.ipSources().catch(() => [] as IPSource[]),
+      api.ipSources(),
     ])
       .then(([settings, nextSources]) => {
         if (cancelled) {
@@ -96,6 +96,7 @@ export function SettingsView({ onUnauthorized }: SettingsViewProps) {
           return
         }
         setError(errorMessage(err))
+        notify(errorMessage(err), 'error')
       })
       .finally(() => {
         if (!cancelled) {
@@ -105,7 +106,7 @@ export function SettingsView({ onUnauthorized }: SettingsViewProps) {
     return () => {
       cancelled = true
     }
-  }, [onUnauthorized])
+  }, [onUnauthorized, notify, reloadKey])
 
   const edit = (patch: Partial<SettingsForm>) => {
     setForm((current) => (current ? { ...current, ...patch } : current))
@@ -170,17 +171,11 @@ export function SettingsView({ onUnauthorized }: SettingsViewProps) {
     <div>
       <PageHeader title="设置" />
 
-      {error ? (
-        <div className="mb-4">
-          <ErrorAlert>{error}</ErrorAlert>
-        </div>
-      ) : null}
-
-      {loading || !form ? (
+      {loading ? (
         <div className="flex justify-center py-16">
           <Spinner className="h-5 w-5 text-brand" />
         </div>
-      ) : (
+      ) : form ? (
         <form id={formId} onSubmit={submit} className="space-y-4">
           <Card className="p-4 sm:p-5">
             <h2 className="mb-4 text-sm font-semibold text-ink">路径生成规则</h2>
@@ -307,7 +302,11 @@ export function SettingsView({ onUnauthorized }: SettingsViewProps) {
             </Button>
           </div>
         </form>
-      )}
+      ) : error ? (
+        <Button variant="secondary" size="sm" onClick={() => setReloadKey((value) => value + 1)}>
+          重试
+        </Button>
+      ) : null}
     </div>
   )
 }
