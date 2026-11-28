@@ -126,7 +126,19 @@ func run() error {
 	warmer := &warm.Warmer{Store: st, Cache: redirectCache, Logger: logger}
 	go warmer.Run(ctx)
 	go backfiller.Run(ctx)
-	go updater.Run(ctx)
+	updaterDone := make(chan struct{})
+	go func() {
+		defer close(updaterDone)
+		updater.Run(ctx)
+	}()
+	defer func() {
+		stop()
+		select {
+		case <-updaterDone:
+		case <-time.After(5 * time.Second):
+			logger.Warn("geoip updater did not stop within 5 seconds")
+		}
+	}()
 
 	serverErr := make(chan error, 1)
 	go func() {

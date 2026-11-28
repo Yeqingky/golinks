@@ -38,7 +38,12 @@ func (s *Service) LoadFile(path string) error {
 	if err != nil {
 		return err
 	}
+	s.install(reader)
+	return nil
+}
 
+// install swaps in an already validated reader and closes the previous one.
+func (s *Service) install(reader *maxminddb.Reader) {
 	s.mu.Lock()
 	previous := s.reader
 	s.reader = reader
@@ -46,7 +51,6 @@ func (s *Service) LoadFile(path string) error {
 		_ = previous.Close()
 	}
 	s.mu.Unlock()
-	return nil
 }
 
 func openDatabase(path string) (*maxminddb.Reader, error) {
@@ -63,14 +67,6 @@ func openDatabase(path string) (*maxminddb.Reader, error) {
 		return nil, fmt.Errorf("validate geoip database: %w", err)
 	}
 	return reader, nil
-}
-
-func validateDatabaseFile(path string) error {
-	reader, err := openDatabase(path)
-	if err != nil {
-		return err
-	}
-	return reader.Close()
 }
 
 // HasDatabase reports whether a MaxMind database is loaded.

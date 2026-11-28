@@ -8,6 +8,10 @@
 - 移除 Web 后台的 mmdb 上传入口, GeoIP 文件改由挂载目录自动管理.
 - 加载新 GeoIP 数据库后只回填 `country_code` 为空的点击, 已有国家字段保留旧数据库结果, 新点击使用新数据库.
 - 修复 IPinfo mmdb 国家字段解码错误, 并在装载前使用固定测试 IP 校验数据库结构.
+- 首次 GeoIP 检查失败时按 1 分钟, 5 分钟, 15 分钟, 1 小时退避重试, 直到成功后再进入 12 小时周期.
+- Docker 运行时默认设置 `GEOIP_DIR=/data/geoip`, 避免直接运行镜像时无法写入默认目录.
+- 删除废弃的 `geoip_database` 表, GeoIP mmdb 不再存储在 PostgreSQL.
+- GeoIP 更新先打开并校验临时 mmdb, 再原子替换文件; 启动清理遗留临时文件, 退出时等待 updater 结束.
 
 ## v0.1.0
 

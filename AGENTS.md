@@ -60,7 +60,7 @@ Docker Compose 使用 `./data/postgres`, `./data/redis` 和 `./data/geoip` 三�
 - `REDIS_ADDR` / `--redis-addr`.
 - `REDIS_PASSWORD` / `--redis-secret`.
 - `REDIS_DB` / `--redis-db`.
-- `GEOIP_DIR` / `--geoip-dir`, 默认 `./data/geoip`.
+- `GEOIP_DIR` / `--geoip-dir`, 默认 `./data/geoip`; Docker 运行时阶段通过 `ENV GEOIP_DIR=/data/geoip` 使用可写目录.
 
 其他设置必须通过 Web 后台编辑并存储在 PostgreSQL, 不允许重新引入管理员账号, 会话密钥, 默认域名或随机路径规则的环境变量.
 
@@ -102,8 +102,9 @@ Docker Compose 使用 `./data/postgres`, `./data/redis` 和 `./data/geoip` 三�
 - GeoIP 数据库使用 IPinfo mmdb 格式, 目标文件为 `GEOIP_DIR/ipinfo_lite.mmdb`, 国家信息使用顶层 `country_code` 和 `country` 字段, 不得写入 PostgreSQL 或 Redis.
 - 服务启动后在后台异步从 `Yeqingky/IPinfo_mmdb` 的最新 GitHub Release 下载 `ipinfo_lite.mmdb`.
 - 远端 SHA-256 来自 GitHub Release asset 的 `digest` 字段. 本地文件已存在时必须计算 SHA-256 并比较, 相同则不下载.
-- 启动后立即检查一次, 之后每 12 小时检查一次更新.
-- 下载必须先写入同目录临时文件, 校验 SHA-256 和 mmdb 有效性后原子替换目标文件. 失败时保留现有文件和已加载的数据库.
+- 启动后立即检查一次; 首次检查失败时按 1 分钟, 5 分钟, 15 分钟, 1 小时退避重试, 直到首次成功, 之后每 12 小时检查一次.
+- 下载必须先写入同目录临时文件, 校验 SHA-256 后先用临时文件打开并校验 mmdb, 再原子替换目标文件. 失败时保留现有文件和已加载的数据库.
+- 启动时清理同目录遗留的 `.ipinfo_lite.mmdb-*.tmp` 临时文件; 退出时等待 updater 协程结束, 确保临时文件和下载请求被清理.
 - 加载新数据库后不得清空或覆盖已有国家字段; 只回填 `country_code` 为空的点击, 新点击使用新数据库. 已有记录继续保留旧数据库结果.
 - 只有有效短链跳转可以写入 `clicks.country_code` 和 `clicks.country_name`. 域名首页, 静态资源, 孤立请求等非短链请求不得查询 mmdb 或写入国家字段.
 - 新点击的国家解析在异步点击日志链路中完成; 配置了访问次数上限的短链除外, 该路径为同步写入以保证上限严格生效.

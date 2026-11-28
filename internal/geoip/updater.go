@@ -62,10 +62,23 @@ func NewUpdater(dir string, service *Service, logger *slog.Logger, onLoaded func
 	}
 }
 
-// Run performs an initial check and then checks every 12 hours until ctx is
-// canceled. It is intended to run in a goroutine.
+// Run performs an initial check with retries and then checks every 12 hours
+// once the initial check succeeds. It is intended to run in a goroutine.
 func (u *Updater) Run(ctx context.Context) {
-	u.sync(ctx)
+	u.cleanupTempFiles()
+
+	attempt := 0
+	for !u.sync(ctx) {
+		if ctx.Err() != nil {
+			return
+		}
+		delay := initialRetryDelay(attempt)
+		attempt++
+		u.logger.Warn("geoip initial check failed; retrying", "delay", delay.String())
+		if !wait(ctx, delay) {
+			return
+		}
+	}
 
 	ticker := time.NewTicker(updateInterval)
 	defer ticker.Stop()
@@ -79,10 +92,52 @@ func (u *Updater) Run(ctx context.Context) {
 	}
 }
 
-func (u *Updater) sync(ctx context.Context) {
+func initialRetryDelay(attempt int) time.Duration {
+	switch attempt {
+	case 0:
+		return time.Minute
+	case 1:
+		return 5 * time.Minute
+	case 2:
+		return 15 * time.Minute
+	default:
+		return time.Hour
+	}
+}
+
+func wait(ctx context.Context, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func (u *Updater) cleanupTempFiles() {
 	if err := os.MkdirAll(u.dir, 0o755); err != nil {
 		u.logger.Warn("create geoip directory failed", "dir", u.dir, "error", err)
 		return
+	}
+	pattern := filepath.Join(u.dir, "."+assetName+"-*.tmp")
+	temps, err := filepath.Glob(pattern)
+	if err != nil {
+		u.logger.Warn("find stale geoip temp files failed", "dir", u.dir, "error", err)
+		return
+	}
+	for _, path := range temps {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			u.logger.Warn("remove stale geoip temp file failed", "path", path, "error", err)
+		}
+	}
+}
+
+func (u *Updater) sync(ctx context.Context) bool {
+	if err := os.MkdirAll(u.dir, 0o755); err != nil {
+		u.logger.Warn("create geoip directory failed", "dir", u.dir, "error", err)
+		return false
 	}
 
 	path := filepath.Join(u.dir, assetName)
@@ -102,46 +157,66 @@ func (u *Updater) sync(ctx context.Context) {
 	release, err := u.fetchRelease(ctx)
 	if err != nil {
 		u.logger.Warn("check geoip release failed", "error", err)
-		return
+		return false
 	}
 
 	asset, err := findAsset(release, assetName)
 	if err != nil {
 		u.logger.Warn("find geoip release asset failed", "tag", release.TagName, "error", err)
-		return
+		return false
 	}
 	if asset.Size > maxAssetBytes {
 		u.logger.Warn("geoip release asset is too large", "tag", release.TagName, "size", asset.Size)
-		return
+		return false
 	}
 
 	remoteHash, err := parseSHA256Digest(asset.Digest)
 	if err != nil {
 		u.logger.Warn("geoip release asset has no usable digest", "tag", release.TagName, "error", err)
-		return
+		return false
 	}
 
 	if localHash == remoteHash {
 		if u.loadedHash != remoteHash {
 			if err := u.load(path, remoteHash); err != nil {
 				u.logger.Warn("load geoip database failed", "path", path, "error", err)
-				return
+				return false
 			}
 		} else {
 			u.logger.Info("geoip database is up to date", "tag", release.TagName, "sha256", remoteHash)
 		}
-		return
+		return true
 	}
 
-	if err := u.download(ctx, asset, remoteHash, path); err != nil {
+	tempPath, err := u.download(ctx, asset, remoteHash)
+	if err != nil {
 		u.logger.Warn("download geoip database failed", "tag", release.TagName, "error", err)
-		return
+		return false
 	}
-	if err := u.load(path, remoteHash); err != nil {
-		u.logger.Warn("load downloaded geoip database failed", "path", path, "error", err)
-		return
+	defer os.Remove(tempPath)
+	if err := u.installDownloaded(tempPath, path, remoteHash); err != nil {
+		u.logger.Warn("install downloaded geoip database failed", "path", path, "error", err)
+		return false
 	}
 	u.logger.Info("geoip database updated", "tag", release.TagName, "sha256", remoteHash)
+	return true
+}
+
+func (u *Updater) installDownloaded(tempPath, target, hash string) error {
+	reader, err := openDatabase(tempPath)
+	if err != nil {
+		return fmt.Errorf("validate downloaded mmdb: %w", err)
+	}
+	if err := os.Rename(tempPath, target); err != nil {
+		_ = reader.Close()
+		return err
+	}
+	u.service.install(reader)
+	u.loadedHash = hash
+	if u.onLoaded != nil {
+		u.onLoaded()
+	}
+	return nil
 }
 
 func (u *Updater) fetchRelease(ctx context.Context) (releaseInfo, error) {
@@ -180,67 +255,65 @@ func findAsset(release releaseInfo, name string) (releaseAsset, error) {
 	return releaseAsset{}, fmt.Errorf("asset %q not found", name)
 }
 
-func (u *Updater) download(ctx context.Context, asset releaseAsset, expectedHash, target string) error {
+func (u *Updater) download(ctx context.Context, asset releaseAsset, expectedHash string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, downloadTimeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, asset.BrowserDownloadURL, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	req.Header.Set("User-Agent", userAgent)
 
 	resp, err := u.client.Do(req)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download returned %s", resp.Status)
+		return "", fmt.Errorf("download returned %s", resp.Status)
 	}
 	if resp.ContentLength > maxAssetBytes {
-		return fmt.Errorf("download is too large: %d bytes", resp.ContentLength)
+		return "", fmt.Errorf("download is too large: %d bytes", resp.ContentLength)
 	}
 
 	temp, err := os.CreateTemp(u.dir, "."+assetName+"-*.tmp")
 	if err != nil {
-		return err
+		return "", err
 	}
 	tempName := temp.Name()
+	keep := false
 	defer func() {
 		_ = temp.Close()
-		_ = os.Remove(tempName)
+		if !keep {
+			_ = os.Remove(tempName)
+		}
 	}()
 
 	hash := sha256.New()
 	written, err := io.Copy(io.MultiWriter(temp, hash), io.LimitReader(resp.Body, maxAssetBytes+1))
 	if err != nil {
-		return err
+		return "", err
 	}
 	if written > maxAssetBytes {
-		return fmt.Errorf("download exceeds %d bytes", maxAssetBytes)
+		return "", fmt.Errorf("download exceeds %d bytes", maxAssetBytes)
 	}
 	if err := temp.Sync(); err != nil {
-		return err
+		return "", err
 	}
 	if err := temp.Close(); err != nil {
-		return err
+		return "", err
 	}
 
 	actualHash := hex.EncodeToString(hash.Sum(nil))
 	if !strings.EqualFold(actualHash, expectedHash) {
-		return fmt.Errorf("sha256 mismatch: got %s, want %s", actualHash, expectedHash)
-	}
-	if err := validateDatabaseFile(tempName); err != nil {
-		return fmt.Errorf("validate downloaded mmdb: %w", err)
+		return "", fmt.Errorf("sha256 mismatch: got %s, want %s", actualHash, expectedHash)
 	}
 	if err := os.Chmod(tempName, 0o644); err != nil {
-		return err
+		return "", err
 	}
-	if err := os.Rename(tempName, target); err != nil {
-		return err
-	}
-	return nil
+	keep = true
+	return tempName, nil
 }
 
 func (u *Updater) load(path, hash string) error {

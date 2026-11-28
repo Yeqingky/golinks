@@ -28,6 +28,7 @@ RUN apk add --no-cache ca-certificates tzdata \
 
 WORKDIR /app
 COPY --from=build /out/golinks /app/golinks
+ENV GEOIP_DIR=/data/geoip
 
 USER 10001:10001
 EXPOSE 8080

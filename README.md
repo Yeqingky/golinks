@@ -166,6 +166,8 @@ docker pull ghcr.io/yeqingky/golinks:latest
 | `REDIS_DB` | `--redis-db` | `0` | Redis 数据库编号 |
 | `GEOIP_DIR` | `--geoip-dir` | `./data/geoip` | GeoIP mmdb 文件目录 |
 
+Docker 镜像在运行时通过 `ENV GEOIP_DIR=/data/geoip` 将默认目录设为可写的 `/data/geoip`. 直接运行容器时需挂载该目录, 并确保宿主机目录属于 UID `10001`. `docker-compose.yml` 已挂载 `./data/geoip`.
+
 容器内只监听 HTTP. 默认监听 `127.0.0.1`; 容器中需要通过环境变量设置 `LISTEN_HOST=0.0.0.0` 才能从容器外访问. 本项目的 `docker-compose.yml` 已配置该值, 并仅映射应用容器端口.
 
 ### GeoIP 数据
@@ -175,7 +177,9 @@ docker pull ghcr.io/yeqingky/golinks:latest
 - 目标文件为 `GEOIP_DIR/ipinfo_lite.mmdb`.
 - 远端 SHA-256 来自 GitHub Release asset 的 `digest` 字段.
 - 本地文件存在时先计算 SHA-256, 与远端摘要相同时不下载, 否则下载到临时文件, 校验通过后原子替换.
-- 启动后立即检查一次, 此后每 12 小时检查一次.
+- 替换前先用临时文件打开并校验新 mmdb; 打开失败时保留磁盘旧文件.
+- 启动时清理遗留的临时文件, 服务退出时等待 updater 结束.
+- 启动后立即检查一次; 首次检查失败时按 1 分钟, 5 分钟, 15 分钟, 1 小时退避重试, 直到首次成功, 之后每 12 小时检查一次.
 - 加载新数据库后不得覆盖已有国家字段; 只回填 `country_code` 为空的点击, 新点击使用新数据库. 已有记录继续保留旧数据库结果.
 - 国家代码和国家名称只随有效短链跳转写入 `clicks`, 非短链请求不写入国家信息.
 
