@@ -163,7 +163,8 @@ Docker Compose 使用 `./data/postgres`, `./data/redis` 和 `./data/geoip` 三�
 
 - 只有版本 tag (`vX.Y.Z`) 才会触发 Release 工作流, 不得在普通分支推送时发布镜像或版本.
 - Release 工作流使用 GitHub 内置 `GITHUB_TOKEN`, 不需要额外的包发布 PAT.
-- 镜像地址固定为 `ghcr.io/yeqingky/golinks`, 版本 tag 使用同名镜像标签.
+- 镜像地址固定为 `ghcr.io/yeqingky/golinks`, 版本 tag 使用同名镜像标签, 同时支持 `linux/amd64` 和 `linux/arm64`.
+- Release 必须同时发布 `linux/amd64`, `linux/arm64`, `windows/amd64`, `windows/arm64` 二进制和 `SHA256SUMS`.
 - 只有当前最高的稳定版本 tag 更新 `latest`; 预发布 tag 只发布版本镜像.
 - 禁止手动创建 GitHub Release. Release 工作流会创建或更新 Release, 正文从 `CHANGELOG.md` 对应版本段落提取.
 - Release 正文必须保留 `Full Changelog` 比较链接.

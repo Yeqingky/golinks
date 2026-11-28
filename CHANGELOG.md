@@ -3,6 +3,8 @@
 ## v0.1.2-rc.1
 
 - 管理界面路径改为 `/admin`; 未加入域名列表的主机根路径临时重定向到 `/admin`, 根路径和短链路径仍按域名规则处理.
+- Docker 镜像增加 `linux/arm64`, Release 同时发布 `linux/amd64`, `linux/arm64`, `windows/amd64`, `windows/arm64` 二进制和 `SHA256SUMS`.
+- Docker Compose 默认拉取 `ghcr.io/yeqingky/golinks:latest` 并保留本地 build; 容器名改为 `golinks`, `golinks_db` 和 `golinks_redis`.
 
 ## v0.1.1
 

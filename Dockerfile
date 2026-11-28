@@ -1,4 +1,4 @@
-FROM node:24-alpine AS web
+FROM --platform=$BUILDPLATFORM node:24-alpine AS web
 
 RUN npm install -g pnpm@12.14.0
 WORKDIR /src
@@ -7,7 +7,10 @@ RUN pnpm --dir web install --frozen-lockfile
 COPY web ./web
 RUN pnpm --dir web build
 
-FROM golang:1.27-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
+
+ARG TARGETOS
+ARG TARGETARCH
 
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -16,7 +19,7 @@ COPY embed.go ./
 COPY cmd ./cmd
 COPY internal ./internal
 COPY --from=web /src/web/dist ./web/dist
-RUN CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags="-s -w" -o /out/golinks ./cmd/golinks
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -buildvcs=false -trimpath -ldflags="-s -w" -o /out/golinks ./cmd/golinks
 
 FROM alpine:3.22
 

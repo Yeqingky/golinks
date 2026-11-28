@@ -70,16 +70,19 @@ mkdir -p data/postgres data/redis data/geoip
 sudo chown 70:70 data/postgres && sudo chmod 750 data/postgres
 sudo chown 999:1000 data/redis && sudo chmod 750 data/redis
 sudo chown 10001:10001 data/geoip && sudo chmod 750 data/geoip
-docker compose up -d --build
+docker pull ghcr.io/yeqingky/golinks:latest
+docker compose up -d
 ```
+
+默认从 `ghcr.io/yeqingky/golinks:latest` 拉取镜像. 需要本地构建时使用 `docker compose build`, 然后执行 `docker compose up -d --no-build`.
 
 PostgreSQL, Redis 和 GeoIP 的数据目录分别挂载到 `./data/postgres`, `./data/redis` 和 `./data/geoip`, 不使用 Docker 命名卷. `data/*` 已加入 `.gitignore` 和 `.dockerignore`, 不会进入版本库或镜像构建上下文. `data/go.mod` 作为嵌套模块边界, 防止 Go 工具链扫描运行时数据目录.
 
 默认容器:
 
-- `shlink`: 应用, 唯一暴露端口的容器, 映射 `127.0.0.1:8080:8080`.
-- `shlink_db`: PostgreSQL.
-- `shlink_redis`: Redis.
+- `golinks`: 应用, 唯一暴露端口的容器, 映射 `127.0.0.1:8080:8080`.
+- `golinks_db`: PostgreSQL.
+- `golinks_redis`: Redis.
 
 启动后访问 <http://127.0.0.1:8080/admin>, 首次打开会要求创建管理员账号.
 
@@ -137,10 +140,12 @@ go build -o bin/golinks ./cmd/golinks
 只有推送版本 tag (`vX.Y.Z`) 才会触发 Release 工作流. 普通分支推送不会创建版本或镜像.
 
 - 镜像地址: `ghcr.io/yeqingky/golinks`.
+- 镜像支持 `linux/amd64` 和 `linux/arm64`.
 - 工作流使用仓库内置 `GITHUB_TOKEN`, 不需要额外 PAT.
 - 每个版本 tag 会生成同名镜像标签, 例如 `v1.2.3`.
 - 当该 tag 是当前最高的稳定版本时, 额外更新 `latest`.
 - 预发布 tag 会生成对应版本镜像, 但不会覆盖 `latest`.
+- Release 同时发布 `linux/amd64`, `linux/arm64`, `windows/amd64`, `windows/arm64` 二进制和 `SHA256SUMS`.
 - 工作流会创建或更新 GitHub Release, 说明正文读取 `CHANGELOG.md` 中对应版本段落, 并保留 `Full Changelog` 链接.
 
 拉取已发布镜像:
