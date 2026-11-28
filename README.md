@@ -217,6 +217,8 @@ Docker 镜像在运行时通过 `ENV GEOIP_DIR=/data/geoip` 将默认目录设�
 ## Redis 行为
 
 - 默认关闭. 通过 `REDIS_ENABLED=true` 启用.
+- 连接超时 100ms, 读写超时 50ms, 单条命令总超时 100ms; Redis 客户端不进行自动重试.
+- 重定向缓存读取连续 3 次失败后熔断 1 分钟, 期间直接查询 PostgreSQL; 冷却结束后只放行一次探测读取.
 - HTTP 服务开始监听后, 后台协程异步检查 Redis 状态.
 - Redis 可用时预热域名规则和当前可重定向的短链规则. 预热前会清理 `golinks:*` 旧键.
 - 请求先查 Redis, 命中后直接重定向并异步写入点击日志; 未命中时查询 PostgreSQL, 回填 Redis 后响应.

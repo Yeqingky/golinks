@@ -2,6 +2,7 @@
 
 ## v0.1.1-rc.1
 
+- Redis 连接超时改为 100ms, 读写超时 50ms, 单条命令总超时 100ms 且禁止客户端重试; 重定向缓存读取连续 3 次失败后熔断 1 分钟.
 - GeoIP 改为从 `Yeqingky/IPinfo_mmdb` 的最新 GitHub Release 异步下载 `ipinfo_lite.mmdb`, 启动后和每 12 小时使用 SHA-256 检查更新.
 - 添加 `GEOIP_DIR` / `--geoip-dir` 配置和 Docker Compose 的 `./data/geoip` 目录挂载.
 - 将容器数据目录从 `./.data` 改为 `./data`, 并使用 `data/go.mod` 作为 Go 工具链的嵌套模块边界.

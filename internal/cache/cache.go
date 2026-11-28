@@ -13,7 +13,10 @@ import (
 )
 
 const (
-	defaultTimeout  = 500 * time.Millisecond
+	connectTimeout  = 100 * time.Millisecond
+	readTimeout     = 50 * time.Millisecond
+	writeTimeout    = 50 * time.Millisecond
+	queryTimeout    = 100 * time.Millisecond
 	warnInterval    = 30 * time.Second
 	linkKeyPrefix   = "golinks:link:"
 	domainKeyPrefix = "golinks:domain:"
@@ -94,20 +97,28 @@ func New(opts Options, logger *slog.Logger) Cache {
 	if !opts.Enabled {
 		return noopCache{}
 	}
-	client := redis.NewClient(&redis.Options{
-		Addr:         opts.Addr,
-		Password:     opts.Password,
-		DB:           opts.DB,
-		DialTimeout:  2 * time.Second,
-		ReadTimeout:  defaultTimeout,
-		WriteTimeout: defaultTimeout,
-	})
+	client := redis.NewClient(redisOptions(opts))
 	return &redisCache{client: client, logger: logger}
+}
+
+func redisOptions(opts Options) *redis.Options {
+	return &redis.Options{
+		Addr:                  opts.Addr,
+		Password:              opts.Password,
+		DB:                    opts.DB,
+		DialTimeout:           connectTimeout,
+		DialerRetries:         1,
+		ReadTimeout:           readTimeout,
+		WriteTimeout:          writeTimeout,
+		MaxRetries:            -1,
+		ContextTimeoutEnabled: true,
+	}
 }
 
 type redisCache struct {
 	client   *redis.Client
 	logger   *slog.Logger
+	breaker  breaker
 	lastWarn atomic.Int64
 }
 
@@ -115,14 +126,37 @@ func (c *redisCache) Enabled() bool {
 	return true
 }
 
+func queryContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, queryTimeout)
+}
+
+func (c *redisCache) readContext(ctx context.Context) (context.Context, context.CancelFunc, bool) {
+	if !c.breaker.allow(time.Now()) {
+		return nil, nil, false
+	}
+	ctx, cancel := queryContext(ctx)
+	return ctx, cancel, true
+}
+
 func (c *redisCache) Get(ctx context.Context, code string) (Snapshot, bool) {
+	ctx, cancel, ok := c.readContext(ctx)
+	if !ok {
+		return Snapshot{}, false
+	}
+	defer cancel()
+
 	raw, err := c.client.Get(ctx, key(code)).Bytes()
 	if err != nil {
-		if err != redis.Nil {
+		if errors.Is(err, redis.Nil) {
+			c.breaker.success()
+		} else {
+			c.breaker.failure(time.Now())
 			c.warn("redis get failed", code, err)
 		}
 		return Snapshot{}, false
 	}
+	c.breaker.success()
+
 	var snapshot Snapshot
 	if err := json.Unmarshal(raw, &snapshot); err != nil {
 		c.warn("redis cached value is invalid", code, err)
@@ -143,6 +177,8 @@ func (c *redisCache) Set(ctx context.Context, code string, snapshot Snapshot, tt
 	if err != nil {
 		return err
 	}
+	ctx, cancel := queryContext(ctx)
+	defer cancel()
 	if err := c.client.Set(ctx, key(code), raw, ttl).Err(); err != nil {
 		c.warn("redis set failed", code, err)
 		return err
@@ -151,6 +187,8 @@ func (c *redisCache) Set(ctx context.Context, code string, snapshot Snapshot, tt
 }
 
 func (c *redisCache) Delete(ctx context.Context, code string) error {
+	ctx, cancel := queryContext(ctx)
+	defer cancel()
 	if err := c.client.Del(ctx, key(code)).Err(); err != nil {
 		c.warn("redis delete failed", code, err)
 		return err
@@ -159,13 +197,24 @@ func (c *redisCache) Delete(ctx context.Context, code string) error {
 }
 
 func (c *redisCache) GetDomain(ctx context.Context, host string) (Domain, bool) {
+	ctx, cancel, ok := c.readContext(ctx)
+	if !ok {
+		return Domain{}, false
+	}
+	defer cancel()
+
 	raw, err := c.client.Get(ctx, domainKey(host)).Bytes()
 	if err != nil {
-		if err != redis.Nil {
+		if errors.Is(err, redis.Nil) {
+			c.breaker.success()
+		} else {
+			c.breaker.failure(time.Now())
 			c.warn("redis domain get failed", host, err)
 		}
 		return Domain{}, false
 	}
+	c.breaker.success()
+
 	var domain Domain
 	if err := json.Unmarshal(raw, &domain); err != nil {
 		c.warn("redis cached domain is invalid", host, err)
@@ -180,6 +229,8 @@ func (c *redisCache) SetDomain(ctx context.Context, domain Domain) error {
 	if err != nil {
 		return err
 	}
+	ctx, cancel := queryContext(ctx)
+	defer cancel()
 	if err := c.client.Set(ctx, domainKey(domain.Host), raw, 0).Err(); err != nil {
 		c.warn("redis domain set failed", domain.Host, err)
 		return err
@@ -188,6 +239,8 @@ func (c *redisCache) SetDomain(ctx context.Context, domain Domain) error {
 }
 
 func (c *redisCache) DeleteDomain(ctx context.Context, host string) error {
+	ctx, cancel := queryContext(ctx)
+	defer cancel()
 	if err := c.client.Del(ctx, domainKey(host)).Err(); err != nil {
 		c.warn("redis domain delete failed", host, err)
 		return err
@@ -198,13 +251,18 @@ func (c *redisCache) DeleteDomain(ctx context.Context, host string) error {
 func (c *redisCache) DeleteAll(ctx context.Context) error {
 	var cursor uint64
 	for {
-		keys, next, err := c.client.Scan(ctx, cursor, allKeysPattern, 500).Result()
+		scanCtx, cancel := queryContext(ctx)
+		keys, next, err := c.client.Scan(scanCtx, cursor, allKeysPattern, 500).Result()
+		cancel()
 		if err != nil {
 			c.warn("redis scan failed", "", err)
 			return err
 		}
 		if len(keys) > 0 {
-			if err := c.client.Del(ctx, keys...).Err(); err != nil {
+			deleteCtx, cancel := queryContext(ctx)
+			err := c.client.Del(deleteCtx, keys...).Err()
+			cancel()
+			if err != nil {
 				c.warn("redis bulk delete failed", "", err)
 				return err
 			}
@@ -217,6 +275,8 @@ func (c *redisCache) DeleteAll(ctx context.Context) error {
 }
 
 func (c *redisCache) Check(ctx context.Context) error {
+	ctx, cancel := queryContext(ctx)
+	defer cancel()
 	if err := c.client.Ping(ctx).Err(); err != nil {
 		c.warn("redis ping failed", "", err)
 		return err
@@ -229,10 +289,15 @@ func (c *redisCache) ConfigureMemory(ctx context.Context, maxMemoryMB int) error
 		return errors.New("max memory must not be negative")
 	}
 	bytes := int64(maxMemoryMB) * 1024 * 1024
-	if err := c.client.ConfigSet(ctx, "maxmemory", strconv.FormatInt(bytes, 10)).Err(); err != nil {
+	queryCtx, cancel := queryContext(ctx)
+	err := c.client.ConfigSet(queryCtx, "maxmemory", strconv.FormatInt(bytes, 10)).Err()
+	cancel()
+	if err != nil {
 		return err
 	}
-	if err := c.client.ConfigSet(ctx, "maxmemory-policy", "allkeys-lfu").Err(); err != nil {
+	queryCtx, cancel = queryContext(ctx)
+	defer cancel()
+	if err := c.client.ConfigSet(queryCtx, "maxmemory-policy", "allkeys-lfu").Err(); err != nil {
 		return err
 	}
 	return nil
