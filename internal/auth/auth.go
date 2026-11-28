@@ -30,10 +30,17 @@ type Session struct {
 	Token    string
 }
 
+// adminStore is the authentication subset of PostgreSQL access.
+type adminStore interface {
+	GetAdmin(ctx context.Context) (store.Admin, error)
+	CreateAdmin(ctx context.Context, username, passwordHash, sessionSecret string) error
+	UpdateAdmin(ctx context.Context, username, passwordHash, sessionSecret string) (store.Admin, error)
+}
+
 // Service owns administrator authentication using PostgreSQL as the source of
 // truth.
 type Service struct {
-	store *store.Store
+	store adminStore
 }
 
 // New creates an authentication service.
@@ -120,6 +127,26 @@ func (s *Service) Verify(ctx context.Context, token string) (string, error) {
 		return "", ErrInvalidSession
 	}
 	return username, nil
+}
+
+// Logout rotates the session secret so every issued token is rejected, even
+// if a copied cookie outlives the browser-side deletion.
+func (s *Service) Logout(ctx context.Context) error {
+	admin, err := s.store.GetAdmin(ctx)
+	if errors.Is(err, store.ErrNoAdmin) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	secret, err := newSecret()
+	if err != nil {
+		return err
+	}
+	if _, err := s.store.UpdateAdmin(ctx, admin.Username, admin.PasswordHash, secret); err != nil {
+		return err
+	}
+	return nil
 }
 
 // UpdateAccount changes the administrator username and optionally the account

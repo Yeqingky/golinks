@@ -97,6 +97,8 @@ Docker Compose 使用 `./data/postgres`, `./data/redis` 和 `./data/geoip` 三�
 ## 认证与限速
 
 - `POST /api/setup` 和 `POST /api/auth/login` 必须按配置的访客 IP 来源执行令牌桶限速.
+- `POST /api/auth/logout` 必须要求已登录, 在服务端轮换管理员会话密钥后再清除会话 Cookie; 不得只清除 Cookie.
+- 退出登录后所有已签发会话立即失效.
 - 单 IP 突发 5 次, 平均每分钟 5 次; 超限必须返回 HTTP `429`, JSON 错误和 `Retry-After`.
 - 不得移除限速中间件; 首次初始化前应在部署层限制管理界面访问来源.
 

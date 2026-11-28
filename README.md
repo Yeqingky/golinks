@@ -196,7 +196,7 @@ Docker 镜像在运行时通过 `ENV GEOIP_DIR=/data/geoip` 将默认目录设�
 - 孤立请求记录: 控制是否把没有产生任何重定向的请求写入 `orphan_requests`.
 - Redis 内存上限: 单位 MB, `0` 表示不限制. 保存后通过 `CONFIG SET maxmemory` 和 `CONFIG SET maxmemory-policy allkeys-lfu` 应用. Redis 未启用或不允许 `CONFIG` 时仅记录日志, 不影响设置保存.
 
-管理员账号可在页面右上角的账号设置中修改. 修改账号或密码会轮换会话密钥, 其他已登录会话失效.
+管理员账号可在页面右上角的账号设置中修改. 修改账号或密码会轮换会话密钥, 其他已登录会话失效. 退出登录同样会轮换会话密钥并清除会话 Cookie, 已签发 token 立即失效.
 
 ## 短链与域名规则
 
@@ -236,7 +236,7 @@ Docker 镜像在运行时通过 `ENV GEOIP_DIR=/data/geoip` 将默认目录设�
 | `GET` | `/api/setup` | 否 | 是否仍需初始化管理员 |
 | `POST` | `/api/setup` | 否 | 创建管理员并登录 |
 | `POST` | `/api/auth/login` | 否 | 登录 |
-| `POST` | `/api/auth/logout` | 否 | 退出登录 |
+| `POST` | `/api/auth/logout` | 是 | 退出登录并吊销已签发会话 |
 | `GET` | `/api/auth/me` | 是 | 当前管理员 |
 | `PUT` | `/api/account` | 是 | 修改管理员账号或密码 |
 | `GET` | `/api/overview` | 是 | 总览计数 |

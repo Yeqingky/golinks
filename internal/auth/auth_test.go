@@ -1,9 +1,32 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"testing"
+
+	"github.com/Yeqingky/golinks/internal/session"
+	"github.com/Yeqingky/golinks/internal/store"
 )
+
+type fakeAdminStore struct {
+	admin store.Admin
+}
+
+func (f *fakeAdminStore) GetAdmin(context.Context) (store.Admin, error) {
+	return f.admin, nil
+}
+
+func (f *fakeAdminStore) CreateAdmin(context.Context, string, string, string) error {
+	return nil
+}
+
+func (f *fakeAdminStore) UpdateAdmin(_ context.Context, username, passwordHash, sessionSecret string) (store.Admin, error) {
+	f.admin.Username = username
+	f.admin.PasswordHash = passwordHash
+	f.admin.SessionSecret = sessionSecret
+	return f.admin, nil
+}
 
 func TestValidateUsername(t *testing.T) {
 	valid := []string{"admin", "a-b_c", "user123"}
@@ -34,5 +57,32 @@ func TestValidatePassword(t *testing.T) {
 		if err := validatePassword(password); !errors.Is(err, ErrInvalidPassword) {
 			t.Fatalf("validatePassword(%q) = %v, want ErrInvalidPassword", password, err)
 		}
+	}
+}
+
+func TestLogoutInvalidatesIssuedSessions(t *testing.T) {
+	const oldSecret = "old-session-secret"
+	fake := &fakeAdminStore{admin: store.Admin{
+		Username:      "admin",
+		PasswordHash:  "hash",
+		SessionSecret: oldSecret,
+	}}
+	service := &Service{store: fake}
+	token, err := session.Sign([]byte(oldSecret), fake.admin.Username)
+	if err != nil {
+		t.Fatalf("Sign() error = %v", err)
+	}
+	if _, err := service.Verify(context.Background(), token); err != nil {
+		t.Fatalf("Verify() before logout error = %v", err)
+	}
+
+	if err := service.Logout(context.Background()); err != nil {
+		t.Fatalf("Logout() error = %v", err)
+	}
+	if fake.admin.SessionSecret == oldSecret {
+		t.Fatal("Logout() did not rotate the session secret")
+	}
+	if _, err := service.Verify(context.Background(), token); !errors.Is(err, ErrInvalidSession) {
+		t.Fatalf("Verify() after logout error = %v, want ErrInvalidSession", err)
 	}
 }

@@ -114,10 +114,10 @@ func NewRouter(deps Deps) (*gin.Engine, error) {
 	api.GET("/setup", s.setupStatus)
 	api.POST("/setup", s.rateLimitAuth("setup"), s.setup)
 	api.POST("/auth/login", s.rateLimitAuth("login"), s.login)
-	api.POST("/auth/logout", s.logout)
 
 	protected := api.Group("")
 	protected.Use(s.requireAuth)
+	protected.POST("/auth/logout", s.logout)
 	protected.GET("/auth/me", s.me)
 	protected.PUT("/account", s.updateAccount)
 	protected.GET("/overview", s.overview)

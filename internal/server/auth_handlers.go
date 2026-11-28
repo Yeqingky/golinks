@@ -58,6 +58,10 @@ func (s *Server) login(c *gin.Context) {
 }
 
 func (s *Server) logout(c *gin.Context) {
+	if err := s.auth.Logout(c.Request.Context()); err != nil {
+		s.internalError(c, err)
+		return
+	}
 	s.clearSessionCookie(c)
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
