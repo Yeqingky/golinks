@@ -15,7 +15,7 @@
 - 搜索同时匹配目标 URL, 短链路径和标题, 并支持按域名筛选.
 - 统计页面展示短链总数, 累计点击, 近 7 天点击, 短链访问量排行和地区访问排行.
 - 统计范围支持全部, 最近 30 天, 最近 7 天和最近 24 小时.
-- 支持在设置中上传 MaxMind mmdb 格式的 GeoIP 数据库. 历史点击在后台逐条异步解析, 新访问也异步写入地区信息.
+- GeoIP 数据使用挂载目录中的 `ipinfo_lite.mmdb`. 启动后异步从 `Yeqingky/IPinfo_mmdb` 的最新 GitHub Release 下载, 本地文件存在时用 SHA-256 校验, 每 12 小时检查一次更新. 只有有效短链跳转写入国家信息, 历史点击在后台逐条异步解析.
 - 地区排行使用 SVG 国旗. 台湾显示为 `中国台湾`, 香港显示为 `中国香港`, 澳门显示为 `中国澳门`, 三者均使用中国国旗.
 - 单链接重定向状态支持 `301`, `302`, `307`, `308`, 默认使用全局配置的 `302`.
 - 单链接可启用查询参数转发, 默认关闭.
@@ -52,7 +52,7 @@ flowchart LR
 ```
 
 - 所有管理数据, 设置, 账号, 域名, 短链, 点击日志和孤立请求日志都存储在 PostgreSQL.
-- GeoIP 数据库文件和点击的国家代码, 国家名称也存储在 PostgreSQL.
+- GeoIP mmdb 文件保存在 `GEOIP_DIR` 挂载目录, 点击的国家代码和国家名称存储在 PostgreSQL.
 - Redis 中的键仅为重定向缓存:
   - `golinks:link:<code>`: 域名, 目标 URL, 重定向状态, 查询参数转发与收录标记.
   - `golinks:domain:<host>`: 域名的三类重定向目标.
@@ -65,13 +65,14 @@ flowchart LR
 要求已安装 Docker 和 Docker Compose.
 
 ```sh
-mkdir -p .data/postgres .data/redis
-sudo chown 70:70 .data/postgres && sudo chmod 750 .data/postgres
-sudo chown 999:1000 .data/redis && sudo chmod 750 .data/redis
+mkdir -p data/postgres data/redis data/geoip
+sudo chown 70:70 data/postgres && sudo chmod 750 data/postgres
+sudo chown 999:1000 data/redis && sudo chmod 750 data/redis
+sudo chown 10001:10001 data/geoip && sudo chmod 750 data/geoip
 docker compose up -d --build
 ```
 
-PostgreSQL 和 Redis 的数据目录分别挂载到 `./.data/postgres` 和 `./.data/redis`, 不使用 Docker 命名卷. 使用隐藏目录是为了让 Go 工具链忽略其中的数据文件.
+PostgreSQL, Redis 和 GeoIP 的数据目录分别挂载到 `./data/postgres`, `./data/redis` 和 `./data/geoip`, 不使用 Docker 命名卷. `data/*` 已加入 `.gitignore` 和 `.dockerignore`, 不会进入版本库或镜像构建上下文. `data/go.mod` 作为嵌套模块边界, 防止 Go 工具链扫描运行时数据目录.
 
 默认容器:
 
@@ -149,7 +150,7 @@ docker pull ghcr.io/yeqingky/golinks:latest
 
 ## 配置
 
-只有数据库连接, 监听参数, 时区和 Redis 启动参数通过环境变量或命令行参数传入. 其他配置均在 Web 后台编辑并存储在 PostgreSQL.
+只有数据库连接, 监听参数, 时区, Redis 和 GeoIP 目录通过环境变量或命令行参数传入. 其他配置均在 Web 后台编辑并存储在 PostgreSQL.
 
 命令行参数优先于环境变量.
 
@@ -163,8 +164,20 @@ docker pull ghcr.io/yeqingky/golinks:latest
 | `REDIS_ADDR` | `--redis-addr` | `127.0.0.1:6379` | Redis 地址 |
 | `REDIS_PASSWORD` | `--redis-secret` | 空 | Redis 密码, 无密码时留空 |
 | `REDIS_DB` | `--redis-db` | `0` | Redis 数据库编号 |
+| `GEOIP_DIR` | `--geoip-dir` | `./data/geoip` | GeoIP mmdb 文件目录 |
 
 容器内只监听 HTTP. 默认监听 `127.0.0.1`; 容器中需要通过环境变量设置 `LISTEN_HOST=0.0.0.0` 才能从容器外访问. 本项目的 `docker-compose.yml` 已配置该值, 并仅映射应用容器端口.
+
+### GeoIP 数据
+
+服务启动后在后台检查 `Yeqingky/IPinfo_mmdb` 的最新 GitHub Release:
+
+- 目标文件为 `GEOIP_DIR/ipinfo_lite.mmdb`.
+- 远端 SHA-256 来自 GitHub Release asset 的 `digest` 字段.
+- 本地文件存在时先计算 SHA-256, 与远端摘要相同时不下载, 否则下载到临时文件, 校验通过后原子替换.
+- 启动后立即检查一次, 此后每 12 小时检查一次.
+- 加载新数据库后会清空历史点击的国家字段, 并异步回填.
+- 国家代码和国家名称只随有效短链跳转写入 `clicks`, 非短链请求不写入国家信息.
 
 ### Web 后台设置
 
@@ -174,7 +187,6 @@ docker pull ghcr.io/yeqingky/golinks:latest
   - 过滤字符使用英文逗号分隔, 例如 `i,l,L,I`.
   - 过滤优先级最高. 如果过滤后没有剩余字符, 设置无法保存.
 - 访客 IP 来源: 从当前请求的 IP 来源候选列表中选择, 未设置时使用 `HTTP_X_FORWARDED_FOR`.
-- GeoIP 数据库: 上传 `.mmdb` 文件, 最大 256 MB. 上传后所有历史点击会在后台逐条异步解析, 新访问由异步点击日志写入地区. 未上传时统计页面提示前往设置.
 - 默认重定向状态: `301`, `302`, `307`, `308`, 默认 `302`.
 - 孤立请求记录: 控制是否把没有产生任何重定向的请求写入 `orphan_requests`.
 - Redis 内存上限: 单位 MB, `0` 表示不限制. 保存后通过 `CONFIG SET maxmemory` 和 `CONFIG SET maxmemory-policy allkeys-lfu` 应用. Redis 未启用或不允许 `CONFIG` 时仅记录日志, 不影响设置保存.
@@ -234,10 +246,6 @@ docker pull ghcr.io/yeqingky/golinks:latest
 | `GET` | `/api/settings` | 是 | 读取后台设置 |
 | `PUT` | `/api/settings` | 是 | 保存后台设置 |
 | `GET` | `/api/settings/ip-sources` | 是 | 当前请求中包含 IP 的来源列表 |
-| `GET` | `/api/settings/geoip` | 是 | GeoIP 数据库状态 |
-| `POST` | `/api/settings/geoip` | 是 | 上传 GeoIP 数据库, 请求使用 multipart 字段 `file` |
-
-GeoIP 上传接口的请求体是 multipart, 响应仍为 JSON. 使用反向代理时需将请求体上限调整到至少 256 MB.
 
 其他公开路径:
 
@@ -257,7 +265,7 @@ internal/clientip/    访客 IP 来源解析与候选发现
 internal/clicklog/    异步点击日志写入
 internal/config/      启动配置
 internal/database/    数据库连接与迁移
-internal/geoip/       MaxMind 解析与 GeoIP 异步回填
+internal/geoip/       MaxMind 下载, 校验, 装载与异步回填
 internal/server/      HTTP 路由与处理器
 internal/shortcode/   随机短码生成
 internal/store/       PostgreSQL 数据访问

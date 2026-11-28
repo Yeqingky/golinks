@@ -132,9 +132,3 @@ export interface Stats {
   countries: CountryRank[]
   geo_configured: boolean
 }
-
-export interface GeoStatus {
-  configured: boolean
-  filename: string
-  uploaded_at: string | null
-}

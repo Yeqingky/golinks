@@ -2,67 +2,9 @@ package store
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 )
-
-var ErrNoGeoDatabase = errors.New("geoip database not configured")
-
-// GeoDatabase describes an uploaded MaxMind database.
-type GeoDatabase struct {
-	Filename   string    `json:"filename"`
-	UploadedAt time.Time `json:"uploaded_at"`
-}
-
-// SaveGeoDatabase stores or replaces the MaxMind database.
-func (s *Store) SaveGeoDatabase(ctx context.Context, filename string, data []byte) (GeoDatabase, error) {
-	var geo GeoDatabase
-	err := s.pool.QueryRow(ctx, `
-		INSERT INTO geoip_database (id, filename, data, uploaded_at)
-		VALUES (1, $1, $2, now())
-		ON CONFLICT (id) DO UPDATE
-		SET filename = EXCLUDED.filename, data = EXCLUDED.data, uploaded_at = now()
-		RETURNING filename, uploaded_at`, filename, data,
-	).Scan(&geo.Filename, &geo.UploadedAt)
-	if err != nil {
-		return GeoDatabase{}, fmt.Errorf("save geoip database: %w", err)
-	}
-	return geo, nil
-}
-
-// LoadGeoDatabase returns the stored MaxMind database bytes.
-func (s *Store) LoadGeoDatabase(ctx context.Context) (GeoDatabase, []byte, error) {
-	var geo GeoDatabase
-	var data []byte
-	err := s.pool.QueryRow(ctx, `
-		SELECT filename, uploaded_at, data FROM geoip_database WHERE id = 1`,
-	).Scan(&geo.Filename, &geo.UploadedAt, &data)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return GeoDatabase{}, nil, ErrNoGeoDatabase
-	}
-	if err != nil {
-		return GeoDatabase{}, nil, fmt.Errorf("load geoip database: %w", err)
-	}
-	return geo, data, nil
-}
-
-// GeoDatabaseStatus returns metadata without loading the database bytes.
-func (s *Store) GeoDatabaseStatus(ctx context.Context) (GeoDatabase, error) {
-	var geo GeoDatabase
-	err := s.pool.QueryRow(ctx, `
-		SELECT filename, uploaded_at FROM geoip_database WHERE id = 1`,
-	).Scan(&geo.Filename, &geo.UploadedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return GeoDatabase{}, ErrNoGeoDatabase
-	}
-	if err != nil {
-		return GeoDatabase{}, fmt.Errorf("get geoip status: %w", err)
-	}
-	return geo, nil
-}
 
 // GeoClick is a click awaiting country resolution.
 type GeoClick struct {

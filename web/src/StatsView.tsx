@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
 import { api, errorMessage, UnauthorizedError } from './api'
 import type { CountryRank, LinkRank, Overview, Stats, StatsRange } from './types'
-import { Button, Card, ErrorAlert, PageHeader, Spinner } from './components/ui'
+import { Card, ErrorAlert, PageHeader, Spinner } from './components/ui'
 import { IcCursor, IcGlobe, IcLink, IcTrend } from './components/icons'
 import { countryFlagURL, countryLabel } from './lib/country'
 import { formatNumber } from './lib/format'
@@ -16,7 +16,6 @@ const ranges: Array<{ value: StatsRange; label: string }> = [
 
 interface StatsViewProps {
   onUnauthorized: () => void
-  onGoSettings: () => void
 }
 
 function RankBar({
@@ -77,7 +76,7 @@ function CountryRankRow({ rank, maxClicks }: { rank: CountryRank; maxClicks: num
   )
 }
 
-export function StatsView({ onUnauthorized, onGoSettings }: StatsViewProps) {
+export function StatsView({ onUnauthorized }: StatsViewProps) {
   const [overview, setOverview] = useState<Overview | null>(null)
   const [stats, setStats] = useState<Stats | null>(null)
   const [range, setRange] = useState<StatsRange>('30d')
@@ -220,10 +219,7 @@ export function StatsView({ onUnauthorized, onGoSettings }: StatsViewProps) {
               {!stats.geo_configured ? (
                 <div className="flex flex-col items-center gap-2 py-8 text-center">
                   <IcGlobe className="h-7 w-7 text-muted" />
-                  <p className="text-sm text-muted">尚未配置 GeoIP 数据库, 请上传 mmdb 文件.</p>
-                  <Button variant="secondary" size="sm" onClick={onGoSettings}>
-                    前往设置
-                  </Button>
+                  <p className="text-sm text-muted">GeoIP 数据库暂未就绪.</p>
                 </div>
               ) : stats.countries.length === 0 ? (
                 <p className="py-8 text-center text-sm text-muted">暂无地区数据.</p>

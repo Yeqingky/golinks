@@ -12,8 +12,13 @@ services:
       REDIS_ADDR: shlink_redis:6379
       REDIS_PASSWORD: ""
       REDIS_DB: 0
+      GEOIP_DIR: /data/geoip
     ports:
       - "127.0.0.1:8080:8080"
+    volumes:
+      - ./data/geoip:/data/geoip
+      # mkdir -p data/geoip
+      # chown 10001:10001 data/geoip && chmod 750 data/geoip
     depends_on:
       shlink_db:
         condition: service_healthy
@@ -43,9 +48,9 @@ services:
       POSTGRES_USER: golink
       POSTGRES_PASSWORD: golink
     volumes:
-      - ./.data/postgres:/var/lib/postgresql/data
-      # mkdir -p .data/postgres
-      # chown 70:70 .data/postgres && chmod 750 .data/postgres
+      - ./data/postgres:/var/lib/postgresql/data
+      # mkdir -p data/postgres
+      # chown 70:70 data/postgres && chmod 750 data/postgres
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U golink -d golink"]
       interval: 10s
@@ -57,9 +62,9 @@ services:
     container_name: shlink_redis
     restart: unless-stopped
     volumes:
-      - ./.data/redis:/data
-      # mkdir -p .data/redis
-      # chown 999:1000 .data/redis && chmod 750 .data/redis
+      - ./data/redis:/data
+      # mkdir -p data/redis
+      # chown 999:1000 data/redis && chmod 750 data/redis
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s

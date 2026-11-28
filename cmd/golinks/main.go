@@ -71,10 +71,15 @@ func run() error {
 	defer redirectCache.Close()
 
 	geoService := geoip.New(logger)
-	if err := geoService.Reload(ctx, st); err != nil {
-		logger.Warn("load geoip database failed", "error", err)
-	}
 	backfiller := geoip.NewBackfiller(st, geoService, logger)
+	updater := geoip.NewUpdater(cfg.GeoIPDir, geoService, logger, func(ctx context.Context, changed bool) {
+		if changed {
+			if err := st.ResetClickGeo(ctx); err != nil {
+				logger.Warn("reset click geolocation failed", "error", err)
+			}
+		}
+		backfiller.Trigger()
+	})
 
 	clicks := clicklog.New(st, redirectCache, geoService, logger)
 	defer clicks.Close()
@@ -103,7 +108,6 @@ func run() error {
 		Timezone: cfg.Timezone,
 		Settings: settings,
 		Geo:      geoService,
-		Backfill: backfiller,
 	})
 	if err != nil {
 		return err
@@ -127,7 +131,7 @@ func run() error {
 	warmer := &warm.Warmer{Store: st, Cache: redirectCache, Logger: logger}
 	go warmer.Run(ctx)
 	go backfiller.Run(ctx)
-	backfiller.Trigger()
+	go updater.Run(ctx)
 
 	serverErr := make(chan error, 1)
 	go func() {
@@ -137,6 +141,7 @@ func run() error {
 		"addr", addr,
 		"timezone", cfg.Timezone.String(),
 		"redis_enabled", cfg.RedisEnabled,
+		"geoip_dir", cfg.GeoIPDir,
 	)
 
 	select {

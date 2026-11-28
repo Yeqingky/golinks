@@ -5,7 +5,7 @@ import (
 )
 
 func TestLoadDefaults(t *testing.T) {
-	for _, key := range []string{"DATABASE_URL", "LISTEN_HOST", "PORT", "TIMEZONE", "REDIS_ENABLED", "REDIS_ADDR", "REDIS_DB"} {
+	for _, key := range []string{"DATABASE_URL", "LISTEN_HOST", "PORT", "TIMEZONE", "REDIS_ENABLED", "REDIS_ADDR", "REDIS_DB", "GEOIP_DIR"} {
 		t.Setenv(key, "")
 	}
 
@@ -28,6 +28,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.RedisEnabled {
 		t.Fatal("RedisEnabled = true, want false")
 	}
+	if cfg.GeoIPDir != "./data/geoip" {
+		t.Fatalf("GeoIPDir = %q, want ./data/geoip", cfg.GeoIPDir)
+	}
 }
 
 func TestFlagsOverrideEnvironment(t *testing.T) {
@@ -35,12 +38,14 @@ func TestFlagsOverrideEnvironment(t *testing.T) {
 	t.Setenv("PORT", "8080")
 	t.Setenv("TIMEZONE", "Asia/Singapore")
 	t.Setenv("REDIS_ENABLED", "false")
+	t.Setenv("GEOIP_DIR", "./data/geoip")
 
 	cfg, err := Load([]string{
 		"--host", "0.0.0.0",
 		"--port", "9090",
 		"--timezone", "UTC",
 		"--redis-enabled",
+		"--geoip-dir", "/var/lib/golinks/geoip",
 	})
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
@@ -53,6 +58,9 @@ func TestFlagsOverrideEnvironment(t *testing.T) {
 	}
 	if !cfg.RedisEnabled {
 		t.Fatal("RedisEnabled = false, want true")
+	}
+	if cfg.GeoIPDir != "/var/lib/golinks/geoip" {
+		t.Fatalf("GeoIPDir = %q, want flag value", cfg.GeoIPDir)
 	}
 }
 

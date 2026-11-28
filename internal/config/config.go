@@ -24,6 +24,7 @@ type Config struct {
 	RedisAddr     string
 	RedisPassword string
 	RedisDB       int
+	GeoIPDir      string
 }
 
 // Load resolves settings from environment variables, then applies command line
@@ -45,6 +46,7 @@ func Load(args []string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	geoipDirDefault := envOrDefault("GEOIP_DIR", "./data/geoip")
 
 	fs := flag.NewFlagSet("golinks", flag.ContinueOnError)
 	databaseURL := fs.String("database-url", dbDefault, "PostgreSQL connection string")
@@ -55,6 +57,7 @@ func Load(args []string) (Config, error) {
 	redisAddr := fs.String("redis-addr", redisAddrDefault, "Redis host:port")
 	redisPassword := fs.String("redis-secret", os.Getenv("REDIS_PASSWORD"), "Redis secret")
 	redisDB := fs.Int("redis-db", redisDBDefault, "Redis database index")
+	geoipDir := fs.String("geoip-dir", geoipDirDefault, "directory holding the downloaded GeoIP mmdb")
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
@@ -68,6 +71,9 @@ func Load(args []string) (Config, error) {
 	}
 	if *redisDB < 0 {
 		return Config{}, fmt.Errorf("REDIS_DB must not be negative")
+	}
+	if *geoipDir == "" {
+		return Config{}, fmt.Errorf("GEOIP_DIR must not be empty")
 	}
 
 	location, err := time.LoadLocation(*timezone)
@@ -84,6 +90,7 @@ func Load(args []string) (Config, error) {
 		RedisAddr:     *redisAddr,
 		RedisPassword: *redisPassword,
 		RedisDB:       *redisDB,
+		GeoIPDir:      *geoipDir,
 	}, nil
 }
 

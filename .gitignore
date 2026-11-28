@@ -10,7 +10,8 @@ bin/
 *.local
 
 # Container data
-.data/
+data/*
+!data/go.mod
 
 # Editor and OS files
 .idea/

@@ -2,7 +2,7 @@
 
 ## 项目概况
 
-Golinks 是一个单用户自托管短链系统. 后端为 Go + Gin, 数据全部存储在 PostgreSQL, Redis 仅作为可选的重定向缓存, 前端为 React + Vite 的单页应用, 以纯 CSR 方式运行, 构建产物通过 `//go:embed` 嵌入 Go 二进制.
+Golinks 是一个单用户自托管短链系统. 后端为 Go + Gin, 业务数据存储在 PostgreSQL, GeoIP mmdb 存储在挂载目录, Redis 仅作为可选的重定向缓存, 前端为 React + Vite 的单页应用, 以纯 CSR 方式运行, 构建产物通过 `//go:embed` 嵌入 Go 二进制.
 
 项目只有一个管理员账号. 管理员通过首次访问 Web 界面创建, 账号和密码存储在 PostgreSQL. 所有管理接口和页面都必须登录后使用, 不提供注册或多用户能力.
 
@@ -23,7 +23,7 @@ Golinks 是一个单用户自托管短链系统. 后端为 Go + Gin, 数据全�
 - `internal/clicklog/`: 异步点击日志队列.
 - `internal/config/`: 启动环境变量和命令行参数.
 - `internal/database/`: PostgreSQL 连接和迁移.
-- `internal/geoip/`: MaxMind 解析, GeoIP 数据库装载和历史点击异步回填.
+- `internal/geoip/`: GeoIP mmdb 下载, SHA-256 校验, 文件装载和历史点击异步回填.
 - `internal/server/`: HTTP 路由, API, 重定向, 域名规则.
 - `internal/shortcode/`: 可配置随机短码生成.
 - `internal/store/`: PostgreSQL 数据访问.
@@ -46,7 +46,7 @@ docker compose up -d --build
 
 构建二进制前必须先构建前端, 或直接使用 `make build`. Docker 构建会自动先构建前端.
 
-Docker Compose 使用 `./.data/postgres` 和 `./.data/redis` 两个隐藏目录作为绑定挂载. 不要把数据库或 Redis 数据目录放在仓库中的普通命名目录, Go 的 `./...` 包遍历会进入这些目录并因权限失败.
+Docker Compose 使用 `./data/postgres`, `./data/redis` 和 `./data/geoip` 三个数据目录作为绑定挂载. `data/*` 已加入 `.gitignore` 和 `.dockerignore`; `data/go.mod` 是嵌套模块边界, 防止 Go 工具链扫描运行时数据目录. 不要在 `data` 下放置 Go 源文件.
 
 ## 启动配置
 
@@ -60,12 +60,14 @@ Docker Compose 使用 `./.data/postgres` 和 `./.data/redis` 两个隐藏目录�
 - `REDIS_ADDR` / `--redis-addr`.
 - `REDIS_PASSWORD` / `--redis-secret`.
 - `REDIS_DB` / `--redis-db`.
+- `GEOIP_DIR` / `--geoip-dir`, 默认 `./data/geoip`.
 
 其他设置必须通过 Web 后台编辑并存储在 PostgreSQL, 不允许重新引入管理员账号, 会话密钥, 默认域名或随机路径规则的环境变量.
 
 ## 数据与缓存
 
-- PostgreSQL 是唯一数据源, 存储管理员, 域名, 短链, 设置, 点击日志, 孤立请求日志, GeoIP 数据库文件和点击国家信息.
+- PostgreSQL 是业务数据的唯一数据源, 存储管理员, 域名, 短链, 设置, 点击日志, 孤立请求日志和点击国家信息.
+- GeoIP mmdb 是外部只读数据, 存储在 `GEOIP_DIR` 挂载目录, 不写入 PostgreSQL 或 Redis.
 - Redis 只允许缓存重定向规则:
   - 短链规则: 域名, 路径, 目标 URL, 重定向状态, 查询参数转发和收录标记.
   - 域名规则: 基础重定向, 404 重定向, 无效短链重定向.
@@ -97,10 +99,15 @@ Docker Compose 使用 `./.data/postgres` 和 `./.data/redis` 两个隐藏目录�
 - 侧边栏在短链管理上方提供统计页面. 短链总数, 累计点击和近 7 天点击只在该页面展示.
 - 短链访问排行和地区访问排行均使用用户选择的统计范围: 全部, 最近 30 天, 最近 7 天, 最近 24 小时.
 - 排行数据来自 PostgreSQL, 不写入 Redis.
-- GeoIP 数据库使用 MaxMind mmdb 格式, 文件存储在 PostgreSQL, 不得改为写入 Redis.
-- 设置页提供 GeoIP 数据库上传, 单个文件最大 256 MB. 上传后必须异步逐条回填历史点击的国家信息.
+- GeoIP 数据库使用 MaxMind mmdb 格式, 目标文件为 `GEOIP_DIR/ipinfo_lite.mmdb`, 不得写入 PostgreSQL 或 Redis.
+- 服务启动后在后台异步从 `Yeqingky/IPinfo_mmdb` 的最新 GitHub Release 下载 `ipinfo_lite.mmdb`.
+- 远端 SHA-256 来自 GitHub Release asset 的 `digest` 字段. 本地文件已存在时必须计算 SHA-256 并比较, 相同则不下载.
+- 启动后立即检查一次, 之后每 12 小时检查一次更新.
+- 下载必须先写入同目录临时文件, 校验 SHA-256 和 mmdb 有效性后原子替换目标文件. 失败时保留现有文件和已加载的数据库.
+- 加载新数据库后必须清空历史点击的国家字段并异步回填; 加载已有且未变化的文件时只回填缺失国家字段.
+- 只有有效短链跳转可以写入 `clicks.country_code` 和 `clicks.country_name`. 域名首页, 静态资源, 孤立请求等非短链请求不得查询 mmdb 或写入国家字段.
 - 新点击的国家解析在异步点击日志链路中完成; 配置了访问次数上限的短链除外, 该路径为同步写入以保证上限严格生效.
-- 未配置 GeoIP 数据库时, 地区排行区域显示前往设置的上传引导.
+- 未加载 GeoIP 数据库时, 地区排行区域显示不可用状态, 不提供上传入口.
 - 台湾显示为 `中国台湾`, 香港显示为 `中国香港`, 澳门显示为 `中国澳门`, 三者国旗使用中国国旗. 其它国家使用对应 SVG 国旗, 国旗资源来自 `country-flag-icons`.
 - 国家显示和国旗逻辑集中在 `web/src/lib/country.ts`, 不允许散落到页面中.
 

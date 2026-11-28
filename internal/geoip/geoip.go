@@ -1,17 +1,15 @@
-// Package geoip loads a MaxMind database from PostgreSQL and resolves visitor
-// countries. Parsing existing clicks runs asynchronously.
+// Package geoip loads a MaxMind database from the filesystem and resolves
+// visitor countries. Historical clicks can be backfilled asynchronously.
 package geoip
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
 	"strings"
-	"sync/atomic"
+	"sync"
 
-	"github.com/Yeqingky/golinks/internal/store"
 	"github.com/oschwald/maxminddb-golang/v2"
 )
 
@@ -24,7 +22,8 @@ type Country struct {
 // Service holds the current MaxMind reader.
 type Service struct {
 	logger *slog.Logger
-	reader atomic.Pointer[maxminddb.Reader]
+	mu     sync.RWMutex
+	reader *maxminddb.Reader
 }
 
 // New creates an empty GeoIP service.
@@ -32,51 +31,56 @@ func New(logger *slog.Logger) *Service {
 	return &Service{logger: logger}
 }
 
-// Reload loads the database stored in PostgreSQL. A missing database clears the
-// current reader.
-func (s *Service) Reload(ctx context.Context, st *store.Store) error {
-	_, data, err := st.LoadGeoDatabase(ctx)
-	if errors.Is(err, store.ErrNoGeoDatabase) {
-		s.replace(nil)
-		return nil
-	}
+// LoadFile opens a MaxMind database and installs it atomically. On failure the
+// currently loaded database remains active.
+func (s *Service) LoadFile(path string) error {
+	reader, err := openDatabase(path)
 	if err != nil {
 		return err
 	}
-	return s.LoadBytes(data)
-}
 
-// LoadBytes validates and installs an in-memory MaxMind database.
-func (s *Service) LoadBytes(data []byte) error {
-	reader, err := maxminddb.OpenBytes(data)
-	if err != nil {
-		return fmt.Errorf("open geoip database: %w", err)
+	s.mu.Lock()
+	previous := s.reader
+	s.reader = reader
+	if previous != nil {
+		_ = previous.Close()
 	}
-	s.replace(reader)
+	s.mu.Unlock()
 	return nil
 }
 
-// Validate checks that data is a readable MaxMind database.
-func Validate(data []byte) error {
-	reader, err := maxminddb.OpenBytes(data)
+func openDatabase(path string) (*maxminddb.Reader, error) {
+	reader, err := maxminddb.Open(path)
 	if err != nil {
-		return err
+		return nil, fmt.Errorf("open geoip database: %w", err)
 	}
-	defer reader.Close()
 	if reader.Metadata.DatabaseType == "" {
-		return errors.New("mmdb metadata is missing")
+		_ = reader.Close()
+		return nil, errors.New("mmdb metadata is missing")
 	}
-	return nil
+	return reader, nil
+}
+
+func validateDatabaseFile(path string) error {
+	reader, err := openDatabase(path)
+	if err != nil {
+		return err
+	}
+	return reader.Close()
 }
 
 // HasDatabase reports whether a MaxMind database is loaded.
 func (s *Service) HasDatabase() bool {
-	return s.reader.Load() != nil
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.reader != nil
 }
 
 // Lookup resolves an IP to a country. Unknown addresses return an empty result.
 func (s *Service) Lookup(ip string) Country {
-	reader := s.reader.Load()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	reader := s.reader
 	if reader == nil {
 		return Country{}
 	}
@@ -107,11 +111,4 @@ func (s *Service) Lookup(ip string) Country {
 		name = record.Country.Names["en"]
 	}
 	return Country{Code: code, Name: name}
-}
-
-func (s *Service) replace(reader *maxminddb.Reader) {
-	previous := s.reader.Swap(reader)
-	if previous != nil {
-		_ = previous.Close()
-	}
 }

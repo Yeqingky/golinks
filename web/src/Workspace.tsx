@@ -71,10 +71,7 @@ export function Workspace({ onUnauthorized }: WorkspaceProps) {
         </nav>
 
         {view === 'stats' ? (
-          <StatsView
-            onUnauthorized={onUnauthorized}
-            onGoSettings={() => setView('settings')}
-          />
+          <StatsView onUnauthorized={onUnauthorized} />
         ) : null}
         {view === 'links' ? (
           <LinksView

@@ -22,7 +22,9 @@ FROM alpine:3.22
 
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -S -g 10001 golinks \
-    && adduser -S -D -H -u 10001 -G golinks golinks
+    && adduser -S -D -H -u 10001 -G golinks golinks \
+    && mkdir -p /data/geoip \
+    && chown 10001:10001 /data/geoip
 
 WORKDIR /app
 COPY --from=build /out/golinks /app/golinks

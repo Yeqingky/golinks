@@ -4,7 +4,6 @@ import type {
   CreateLinkInput,
   Domain,
   DomainInput,
-  GeoStatus,
   IPSource,
   Link,
   LinkList,
@@ -92,17 +91,6 @@ export const api = {
   overview: () => request<Overview>('/api/overview'),
 
   stats: (range: StatsRange) => request<Stats>(`/api/stats?range=${range}`),
-
-  geoStatus: () => request<GeoStatus>('/api/settings/geoip'),
-
-  uploadGeo: (file: File) => {
-    const body = new FormData()
-    body.append('file', file)
-    return request<GeoStatus>('/api/settings/geoip', {
-      method: 'POST',
-      body,
-    })
-  },
 
   listLinks: (page: number, perPage: number, query: string, domainID = 0) => {
     const params = new URLSearchParams({

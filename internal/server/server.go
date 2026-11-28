@@ -22,12 +22,10 @@ import (
 )
 
 const (
-	sessionCookieName   = "golinks_session"
-	requestTimeout      = 15 * time.Second
-	geoUploadTimeout    = 5 * time.Minute
-	maxAPIBodyBytes     = 1 << 20
-	maxGeoDBUploadBytes = 256 << 20
-	usernameContextKey  = "username"
+	sessionCookieName  = "golinks_session"
+	requestTimeout     = 15 * time.Second
+	maxAPIBodyBytes    = 1 << 20
+	usernameContextKey = "username"
 )
 
 // Deps are the server dependencies.
@@ -41,7 +39,6 @@ type Deps struct {
 	Timezone *time.Location
 	Settings store.Settings
 	Geo      *geoip.Service
-	Backfill *geoip.Backfiller
 }
 
 // Server holds HTTP handlers and the in-memory copy of editable settings.
@@ -58,7 +55,6 @@ type Server struct {
 	settingsMu sync.RWMutex
 	settings   store.Settings
 	geo        *geoip.Service
-	backfill   *geoip.Backfiller
 }
 
 // NewRouter builds the Gin engine.
@@ -82,7 +78,6 @@ func NewRouter(deps Deps) (*gin.Engine, error) {
 		timezone:   deps.Timezone,
 		settings:   settings,
 		geo:        deps.Geo,
-		backfill:   deps.Backfill,
 	}
 	if s.timezone == nil {
 		s.timezone = time.UTC
@@ -90,7 +85,6 @@ func NewRouter(deps Deps) (*gin.Engine, error) {
 
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
-	r.MaxMultipartMemory = 16 << 20
 	r.Use(gin.CustomRecovery(func(c *gin.Context, recovered any) {
 		s.logger.Error("panic recovered",
 			"error", recovered,
@@ -138,8 +132,6 @@ func NewRouter(deps Deps) (*gin.Engine, error) {
 	protected.GET("/settings", s.getSettings)
 	protected.PUT("/settings", s.updateSettings)
 	protected.GET("/settings/ip-sources", s.ipSources)
-	protected.GET("/settings/geoip", s.geoStatus)
-	protected.POST("/settings/geoip", s.uploadGeo)
 
 	r.GET("/", s.index)
 	r.HEAD("/", s.index)
@@ -185,11 +177,7 @@ func (s *Server) requestLogger() gin.HandlerFunc {
 
 func (s *Server) timeout() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		timeout := requestTimeout
-		if c.Request.URL.Path == "/api/settings/geoip" {
-			timeout = geoUploadTimeout
-		}
-		ctx, cancel := context.WithTimeout(c.Request.Context(), timeout)
+		ctx, cancel := context.WithTimeout(c.Request.Context(), requestTimeout)
 		defer cancel()
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
@@ -209,11 +197,7 @@ func securityHeaders(c *gin.Context) {
 func limitAPIBody() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if strings.HasPrefix(c.Request.URL.Path, "/api/") && c.Request.Body != nil {
-			limit := int64(maxAPIBodyBytes)
-			if c.Request.URL.Path == "/api/settings/geoip" {
-				limit = maxGeoDBUploadBytes
-			}
-			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxAPIBodyBytes)
 		}
 		c.Next()
 	}

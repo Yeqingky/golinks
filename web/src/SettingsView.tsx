@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, errorMessage, UnauthorizedError } from './api'
-import type { AppSettings, GeoStatus, IPSource } from './types'
+import type { AppSettings, IPSource } from './types'
 import {
   Button,
   Card,
@@ -14,7 +14,6 @@ import {
   Spinner,
 } from './components/ui'
 import { useToast } from './components/toast'
-import { formatDateTime } from './lib/format'
 
 interface SettingsForm {
   ipSource: string
@@ -65,14 +64,9 @@ export function SettingsView({ onUnauthorized }: SettingsViewProps) {
   const filterId = useId()
   const statusId = useId()
   const redisId = useId()
-  const geoId = useId()
 
   const [form, setForm] = useState<SettingsForm | null>(null)
   const [sources, setSources] = useState<IPSource[]>([])
-  const [geo, setGeo] = useState<GeoStatus | null>(null)
-  const [geoFile, setGeoFile] = useState<File | null>(null)
-  const [geoInputKey, setGeoInputKey] = useState(0)
-  const [uploadingGeo, setUploadingGeo] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -85,15 +79,13 @@ export function SettingsView({ onUnauthorized }: SettingsViewProps) {
     Promise.all([
       api.settings(),
       api.ipSources().catch(() => [] as IPSource[]),
-      api.geoStatus(),
     ])
-      .then(([settings, nextSources, nextGeo]) => {
+      .then(([settings, nextSources]) => {
         if (cancelled) {
           return
         }
         setForm(toForm(settings))
         setSources(nextSources)
-        setGeo(nextGeo)
       })
       .catch((err) => {
         if (cancelled) {
@@ -117,30 +109,6 @@ export function SettingsView({ onUnauthorized }: SettingsViewProps) {
 
   const edit = (patch: Partial<SettingsForm>) => {
     setForm((current) => (current ? { ...current, ...patch } : current))
-  }
-
-  const uploadGeoDatabase = async () => {
-    if (!geoFile) {
-      notify('请选择 mmdb 文件.', 'error')
-      return
-    }
-    setUploadingGeo(true)
-    try {
-      const status = await api.uploadGeo(geoFile)
-      setGeo(status)
-      setGeoFile(null)
-      setGeoInputKey((value) => value + 1)
-      notify('GeoIP 数据库已上传, 历史访问将异步解析.', 'success')
-    } catch (err) {
-      if (err instanceof UnauthorizedError) {
-        notify('登录状态已失效.', 'error')
-        onUnauthorized()
-        return
-      }
-      notify(errorMessage(err), 'error')
-    } finally {
-      setUploadingGeo(false)
-    }
   }
 
   const sourceOptions = [
@@ -287,36 +255,6 @@ export function SettingsView({ onUnauthorized }: SettingsViewProps) {
                   )
                 })}
               </Select>
-            </div>
-          </Card>
-
-          <Card className="p-4 sm:p-5">
-            <h2 className="mb-4 text-sm font-semibold text-ink">GeoIP 数据库</h2>
-            <div className="max-w-lg space-y-3">
-              <div>
-                <Label htmlFor={geoId}>mmdb 文件</Label>
-                <Input
-                  key={geoInputKey}
-                  id={geoId}
-                  type="file"
-                  accept=".mmdb,application/octet-stream"
-                  onChange={(event) => setGeoFile(event.target.files?.[0] ?? null)}
-                />
-              </div>
-              <div className="flex items-center gap-3">
-                <Button type="button" variant="secondary" size="sm" onClick={uploadGeoDatabase} disabled={uploadingGeo || !geoFile}>
-                  {uploadingGeo ? <Spinner className="h-3.5 w-3.5 text-muted" /> : null}
-                  上传
-                </Button>
-                {geo?.configured ? (
-                  <span className="truncate text-xs text-muted" title={geo.filename}>
-                    {geo.filename}
-                    {geo.uploaded_at ? ` · ${formatDateTime(geo.uploaded_at)}` : ''}
-                  </span>
-                ) : (
-                  <span className="text-xs text-muted">尚未上传</span>
-                )}
-              </div>
             </div>
           </Card>
 
