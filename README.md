@@ -130,6 +130,23 @@ pnpm --dir web build
 go build -o bin/golinks ./cmd/golinks
 ```
 
+## 发布
+
+只有推送版本 tag (`vX.Y.Z`) 才会触发 Release 工作流. 普通分支推送不会创建版本或镜像.
+
+- 镜像地址: `ghcr.io/yeqingky/golinks`.
+- 工作流使用仓库内置 `GITHUB_TOKEN`, 不需要额外 PAT.
+- 每个版本 tag 会生成同名镜像标签, 例如 `v1.2.3`.
+- 当该 tag 是当前最高的稳定版本时, 额外更新 `latest`.
+- 预发布 tag 会生成对应版本镜像, 但不会覆盖 `latest`.
+- 工作流会创建或更新 GitHub Release, 说明正文读取 `CHANGELOG.md` 中对应版本段落, 并保留 `Full Changelog` 链接.
+
+拉取已发布镜像:
+
+```sh
+docker pull ghcr.io/yeqingky/golinks:latest
+```
+
 ## 配置
 
 只有数据库连接, 监听参数, 时区和 Redis 启动参数通过环境变量或命令行参数传入. 其他配置均在 Web 后台编辑并存储在 PostgreSQL.

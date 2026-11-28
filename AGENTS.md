@@ -132,3 +132,13 @@ Docker Compose 使用 `./.data/postgres` 和 `./.data/redis` 两个隐藏目录�
 - 变更日志写入 `CHANGELOG.md` 顶部最新的 `-rc` 版本段落.
 - 不把 README 用作变更日志.
 - Git 提交身份使用全局配置.
+
+## 发布
+
+- 只有版本 tag (`vX.Y.Z`) 才会触发 Release 工作流, 不得在普通分支推送时发布镜像或版本.
+- Release 工作流使用 GitHub 内置 `GITHUB_TOKEN`, 不需要额外的包发布 PAT.
+- 镜像地址固定为 `ghcr.io/yeqingky/golinks`, 版本 tag 使用同名镜像标签.
+- 只有当前最高的稳定版本 tag 更新 `latest`; 预发布 tag 只发布版本镜像.
+- 禁止手动创建 GitHub Release. Release 工作流会创建或更新 Release, 正文从 `CHANGELOG.md` 对应版本段落提取.
+- Release 正文必须保留 `Full Changelog` 比较链接.
+- 打 tag 前确保 `CHANGELOG.md` 中已有对应版本段落.
