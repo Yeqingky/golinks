@@ -58,6 +58,10 @@ func openDatabase(path string) (*maxminddb.Reader, error) {
 		_ = reader.Close()
 		return nil, errors.New("mmdb metadata is missing")
 	}
+	if err := probeDatabase(reader); err != nil {
+		_ = reader.Close()
+		return nil, fmt.Errorf("validate geoip database: %w", err)
+	}
 	return reader, nil
 }
 
@@ -76,6 +80,40 @@ func (s *Service) HasDatabase() bool {
 	return s.reader != nil
 }
 
+const validationIP = "8.8.8.8"
+
+type ipinfoRecord struct {
+	CountryCode string `maxminddb:"country_code"`
+	Country     string `maxminddb:"country"`
+}
+
+func countryFromRecord(record ipinfoRecord) Country {
+	code := strings.ToUpper(strings.TrimSpace(record.CountryCode))
+	if code == "" {
+		return Country{}
+	}
+	return Country{Code: code, Name: strings.TrimSpace(record.Country)}
+}
+
+func probeDatabase(reader *maxminddb.Reader) error {
+	addr, err := netip.ParseAddr(validationIP)
+	if err != nil {
+		return err
+	}
+	result := reader.Lookup(addr)
+	if !result.Found() {
+		return fmt.Errorf("validation IP %s not found in mmdb", validationIP)
+	}
+	var record ipinfoRecord
+	if err := result.Decode(&record); err != nil {
+		return fmt.Errorf("decode validation IP %s: %w", validationIP, err)
+	}
+	if countryFromRecord(record).Code == "" {
+		return fmt.Errorf("validation IP %s has an empty country_code", validationIP)
+	}
+	return nil
+}
+
 // Lookup resolves an IP to a country. Unknown addresses return an empty result.
 func (s *Service) Lookup(ip string) Country {
 	s.mu.RLock()
@@ -88,12 +126,7 @@ func (s *Service) Lookup(ip string) Country {
 	if err != nil {
 		return Country{}
 	}
-	var record struct {
-		Country struct {
-			ISOCode string            `maxminddb:"iso_code"`
-			Names   map[string]string `maxminddb:"names"`
-		} `maxminddb:"country"`
-	}
+	var record ipinfoRecord
 	result := reader.Lookup(addr)
 	if !result.Found() {
 		return Country{}
@@ -102,13 +135,5 @@ func (s *Service) Lookup(ip string) Country {
 		s.logger.Warn("decode geoip record failed", "ip", ip, "error", err)
 		return Country{}
 	}
-	code := strings.ToUpper(strings.TrimSpace(record.Country.ISOCode))
-	if code == "" {
-		return Country{}
-	}
-	name := record.Country.Names["zh-CN"]
-	if name == "" {
-		name = record.Country.Names["en"]
-	}
-	return Country{Code: code, Name: name}
+	return countryFromRecord(record)
 }

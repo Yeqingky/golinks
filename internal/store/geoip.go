@@ -50,16 +50,6 @@ func (s *Store) UpdateClickGeo(ctx context.Context, clickID int64, countryCode, 
 	return nil
 }
 
-// ResetClickGeo clears stored country data so a new database can be applied to
-// all existing clicks.
-func (s *Store) ResetClickGeo(ctx context.Context) error {
-	_, err := s.pool.Exec(ctx, `UPDATE clicks SET country_code = '', country_name = ''`)
-	if err != nil {
-		return fmt.Errorf("reset click geo: %w", err)
-	}
-	return nil
-}
-
 // LinkRank is one row of the link visit ranking.
 type LinkRank struct {
 	ID         int64  `json:"id"`

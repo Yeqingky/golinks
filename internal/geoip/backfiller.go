@@ -12,8 +12,7 @@ const batchSize = 500
 
 // Backfiller resolves country data for existing clicks, one row at a time.
 // A copy of the ClickInfo stored on new clicks already includes country data,
-// so this handles historical rows and rows created before a database was
-// uploaded.
+// so this handles historical rows and rows created before a database was loaded.
 type Backfiller struct {
 	store   *store.Store
 	geo     *Service

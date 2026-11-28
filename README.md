@@ -15,7 +15,7 @@
 - 搜索同时匹配目标 URL, 短链路径和标题, 并支持按域名筛选.
 - 统计页面展示短链总数, 累计点击, 近 7 天点击, 短链访问量排行和地区访问排行.
 - 统计范围支持全部, 最近 30 天, 最近 7 天和最近 24 小时.
-- GeoIP 数据使用挂载目录中的 `ipinfo_lite.mmdb`. 启动后异步从 `Yeqingky/IPinfo_mmdb` 的最新 GitHub Release 下载, 本地文件存在时用 SHA-256 校验, 每 12 小时检查一次更新. 只有有效短链跳转写入国家信息, 历史点击在后台逐条异步解析.
+- GeoIP 数据使用挂载目录中的 `ipinfo_lite.mmdb`. 启动后异步从 `Yeqingky/IPinfo_mmdb` 的最新 GitHub Release 下载, 本地文件存在时用 SHA-256 校验, 每 12 小时检查一次更新. 只有有效短链跳转写入国家信息, 历史点击只回填缺失国家字段.
 - 地区排行使用 SVG 国旗. 台湾显示为 `中国台湾`, 香港显示为 `中国香港`, 澳门显示为 `中国澳门`, 三者均使用中国国旗.
 - 单链接重定向状态支持 `301`, `302`, `307`, `308`, 默认使用全局配置的 `302`.
 - 单链接可启用查询参数转发, 默认关闭.
@@ -176,7 +176,7 @@ docker pull ghcr.io/yeqingky/golinks:latest
 - 远端 SHA-256 来自 GitHub Release asset 的 `digest` 字段.
 - 本地文件存在时先计算 SHA-256, 与远端摘要相同时不下载, 否则下载到临时文件, 校验通过后原子替换.
 - 启动后立即检查一次, 此后每 12 小时检查一次.
-- 加载新数据库后会清空历史点击的国家字段, 并异步回填.
+- 加载新数据库后不得覆盖已有国家字段; 只回填 `country_code` 为空的点击, 新点击使用新数据库. 已有记录继续保留旧数据库结果.
 - 国家代码和国家名称只随有效短链跳转写入 `clicks`, 非短链请求不写入国家信息.
 
 ### Web 后台设置
@@ -265,7 +265,7 @@ internal/clientip/    访客 IP 来源解析与候选发现
 internal/clicklog/    异步点击日志写入
 internal/config/      启动配置
 internal/database/    数据库连接与迁移
-internal/geoip/       MaxMind 下载, 校验, 装载与异步回填
+internal/geoip/       IPinfo mmdb 下载, 校验, 装载与缺失回填
 internal/server/      HTTP 路由与处理器
 internal/shortcode/   随机短码生成
 internal/store/       PostgreSQL 数据访问

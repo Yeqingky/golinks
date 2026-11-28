@@ -46,14 +46,13 @@ type Updater struct {
 	service    *Service
 	logger     *slog.Logger
 	client     *http.Client
-	onLoaded   func(context.Context, bool)
+	onLoaded   func()
 	loadedHash string
 }
 
 // NewUpdater creates a file-backed GeoIP updater. onLoaded is called after a
-// database is loaded; changed reports whether it replaced a previously loaded
-// database.
-func NewUpdater(dir string, service *Service, logger *slog.Logger, onLoaded func(context.Context, bool)) *Updater {
+// database is loaded so missing historical countries can be backfilled.
+func NewUpdater(dir string, service *Service, logger *slog.Logger, onLoaded func()) *Updater {
 	return &Updater{
 		dir:      dir,
 		service:  service,
@@ -95,7 +94,7 @@ func (u *Updater) sync(ctx context.Context) {
 	// Load an existing file before contacting GitHub so the service still works
 	// when the update check cannot reach the network.
 	if err == nil && u.loadedHash == "" {
-		if err := u.load(ctx, path, localHash, false); err != nil {
+		if err := u.load(path, localHash); err != nil {
 			u.logger.Warn("load local geoip database failed", "path", path, "error", err)
 		}
 	}
@@ -124,7 +123,7 @@ func (u *Updater) sync(ctx context.Context) {
 
 	if localHash == remoteHash {
 		if u.loadedHash != remoteHash {
-			if err := u.load(ctx, path, remoteHash, u.loadedHash != ""); err != nil {
+			if err := u.load(path, remoteHash); err != nil {
 				u.logger.Warn("load geoip database failed", "path", path, "error", err)
 				return
 			}
@@ -138,7 +137,7 @@ func (u *Updater) sync(ctx context.Context) {
 		u.logger.Warn("download geoip database failed", "tag", release.TagName, "error", err)
 		return
 	}
-	if err := u.load(ctx, path, remoteHash, true); err != nil {
+	if err := u.load(path, remoteHash); err != nil {
 		u.logger.Warn("load downloaded geoip database failed", "path", path, "error", err)
 		return
 	}
@@ -244,15 +243,13 @@ func (u *Updater) download(ctx context.Context, asset releaseAsset, expectedHash
 	return nil
 }
 
-func (u *Updater) load(ctx context.Context, path, hash string, changed bool) error {
+func (u *Updater) load(path, hash string) error {
 	if err := u.service.LoadFile(path); err != nil {
 		return err
 	}
-	wasLoaded := u.loadedHash != ""
 	u.loadedHash = hash
-	changed = changed || wasLoaded
 	if u.onLoaded != nil {
-		u.onLoaded(ctx, changed)
+		u.onLoaded()
 	}
 	u.logger.Info("geoip database loaded", "path", path, "sha256", hash)
 	return nil

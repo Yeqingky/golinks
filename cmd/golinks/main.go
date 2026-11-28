@@ -72,12 +72,7 @@ func run() error {
 
 	geoService := geoip.New(logger)
 	backfiller := geoip.NewBackfiller(st, geoService, logger)
-	updater := geoip.NewUpdater(cfg.GeoIPDir, geoService, logger, func(ctx context.Context, changed bool) {
-		if changed {
-			if err := st.ResetClickGeo(ctx); err != nil {
-				logger.Warn("reset click geolocation failed", "error", err)
-			}
-		}
+	updater := geoip.NewUpdater(cfg.GeoIPDir, geoService, logger, func() {
 		backfiller.Trigger()
 	})
 

@@ -6,7 +6,8 @@
 - 添加 `GEOIP_DIR` / `--geoip-dir` 配置和 Docker Compose 的 `./data/geoip` 目录挂载.
 - 将容器数据目录从 `./.data` 改为 `./data`, 并使用 `data/go.mod` 作为 Go 工具链的嵌套模块边界.
 - 移除 Web 后台的 mmdb 上传入口, GeoIP 文件改由挂载目录自动管理.
-- 加载新 GeoIP 数据库后清空历史点击国家字段并异步回填.
+- 加载新 GeoIP 数据库后只回填 `country_code` 为空的点击, 已有国家字段保留旧数据库结果, 新点击使用新数据库.
+- 修复 IPinfo mmdb 国家字段解码错误, 并在装载前使用固定测试 IP 校验数据库结构.
 
 ## v0.1.0
 
