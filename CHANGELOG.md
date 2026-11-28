@@ -22,3 +22,4 @@
 - 添加 React CSR 前端并在构建时嵌入 Go 二进制.
 - 添加 Dockerfile, Docker Compose 和带绑定挂载目录的数据持久化配置, 以及 GitHub Actions CI.
 - 添加基于版本 tag 的 Release 工作流, 使用内置 GITHUB_TOKEN 发布 `ghcr.io/yeqingky/golinks` 镜像和 GitHub Release.
+- 更新 `github.com/quic-go/quic-go` 到 `v0.59.1`, 修复 Dependabot 安全告警.
