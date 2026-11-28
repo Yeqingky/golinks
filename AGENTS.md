@@ -79,7 +79,7 @@ Docker Compose 使用 `./data/postgres`, `./data/redis` 和 `./data/geoip` 三�
 - Redis 读取失败时回退 PostgreSQL, 不得导致 HTTP 服务不可用.
 - 新增, 修改, 删除短链或域名后必须同步更新或清理对应缓存. 短链写入新值前必须先删除旧键, 写入失败时再次删除.
 - 短链缓存 TTL 最长 5 分钟, 无过期时间的短链也使用该上限; 缓存命中时若快照已过期必须删除并回源 PostgreSQL. 缓存更新或删除失败时, 旧跳转最多保留 5 分钟.
-- Redis 内存上限和 `allkeys-lfu` 淘汰策略由后台设置应用.
+- Redis 内存上限和 `allkeys-lfu` 淘汰策略由后台设置应用, 默认内存上限为 200 MB.
 
 ## 重定向规则
 

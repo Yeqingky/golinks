@@ -36,7 +36,7 @@ func DefaultSettings() Settings {
 		RecordOrphans:         true,
 		OrphanRetentionDays:   14,
 		DefaultRedirectStatus: 302,
-		RedisMaxMemoryMB:      0,
+		RedisMaxMemoryMB:      200,
 	}
 }
 
