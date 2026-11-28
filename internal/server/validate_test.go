@@ -115,4 +115,14 @@ func TestValidateSettings(t *testing.T) {
 	if _, err := validateSettings(invalid); err == nil {
 		t.Fatal("validateSettings accepted an empty alphabet")
 	}
+	invalid = valid
+	invalid.OrphanRetentionDays = 0
+	if _, err := validateSettings(invalid); err == nil {
+		t.Fatal("validateSettings accepted zero orphan retention")
+	}
+	invalid = valid
+	invalid.OrphanRetentionDays = maxOrphanRetentionDays + 1
+	if _, err := validateSettings(invalid); err == nil {
+		t.Fatal("validateSettings accepted excessive orphan retention")
+	}
 }

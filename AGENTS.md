@@ -24,6 +24,7 @@ Golinks 是一个单用户自托管短链系统. 后端为 Go + Gin, 业务数�
 - `internal/config/`: 启动环境变量和命令行参数.
 - `internal/database/`: PostgreSQL 连接和迁移.
 - `internal/geoip/`: GeoIP mmdb 下载, SHA-256 校验, 文件装载和历史点击异步回填.
+- `internal/orphanlog/`: 孤立请求异步写入和保留期清理.
 - `internal/server/`: HTTP 路由, API, 重定向, 域名规则.
 - `internal/shortcode/`: 可配置随机短码生成.
 - `internal/store/`: PostgreSQL 数据访问.
@@ -126,8 +127,10 @@ Docker Compose 使用 `./data/postgres`, `./data/redis` 和 `./data/geoip` 三�
 ## 日志
 
 - 点击日志通过内存队列异步写入 PostgreSQL, 不得阻塞重定向响应.
+- 孤立请求通过有界内存队列异步写入 PostgreSQL; 队列满时丢弃新事件并按 30 秒间隔记录警告, 不得阻塞响应.
+- 孤立请求默认保留 14 天, 后台可设置 1-3650 天; 服务启动后立即清理一次, 之后每小时按当前设置分批删除过期记录.
 - 孤立请求记录可在 Web 后台关闭.
-- 关闭服务时应尽量排空点击队列.
+- 关闭服务时应尽量排空点击和孤立请求队列.
 
 ## 前端
 

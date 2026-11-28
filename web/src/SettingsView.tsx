@@ -23,6 +23,7 @@ interface SettingsForm {
   codeLowercase: boolean
   codeFilter: string
   recordOrphans: boolean
+  orphanRetentionDays: string
   defaultRedirectStatus: number
   redisMaxMemory: string
 }
@@ -50,6 +51,7 @@ function toForm(settings: AppSettings): SettingsForm {
     codeLowercase: settings.code_lowercase,
     codeFilter: settings.code_filter,
     recordOrphans: settings.record_orphans,
+    orphanRetentionDays: String(settings.orphan_retention_days),
     defaultRedirectStatus: settings.default_redirect_status,
     redisMaxMemory: String(settings.redis_max_memory_mb),
   }
@@ -62,6 +64,7 @@ export function SettingsView({ onUnauthorized }: SettingsViewProps) {
   const maxId = useId()
   const filterId = useId()
   const statusId = useId()
+  const retentionId = useId()
   const redisId = useId()
 
   const [form, setForm] = useState<SettingsForm | null>(null)
@@ -136,6 +139,11 @@ export function SettingsView({ onUnauthorized }: SettingsViewProps) {
       notify('Redis 内存上限超出范围.', 'error')
       return
     }
+    const retention = Number(form.orphanRetentionDays)
+    if (!Number.isInteger(retention) || retention < 1 || retention > 3650) {
+      notify('孤立请求保留天数需在 1-3650 之间.', 'error')
+      return
+    }
 
     setSubmitting(true)
     setError('')
@@ -149,6 +157,7 @@ export function SettingsView({ onUnauthorized }: SettingsViewProps) {
         code_lowercase: form.codeLowercase,
         code_filter: form.codeFilter,
         record_orphans: form.recordOrphans,
+        orphan_retention_days: retention,
         default_redirect_status: form.defaultRedirectStatus,
         redis_max_memory_mb: memory,
       }
@@ -269,6 +278,17 @@ export function SettingsView({ onUnauthorized }: SettingsViewProps) {
                     </option>
                   ))}
                 </Select>
+              </div>
+              <div>
+                <Label htmlFor={retentionId}>孤立请求保留天数</Label>
+                <Input
+                  id={retentionId}
+                  type="number"
+                  min={1}
+                  max={3650}
+                  value={form.orphanRetentionDays}
+                  onChange={(event) => edit({ orphanRetentionDays: event.target.value })}
+                />
               </div>
             </div>
             <div className="mt-4">

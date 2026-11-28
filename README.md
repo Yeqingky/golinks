@@ -26,7 +26,7 @@
 - 访问日志异步写入 PostgreSQL, 不阻塞重定向响应.
 - 所有操作结果和校验错误使用顶部居中的 Toast 通知.
 - 前端 API 请求包含响应体读取在内最多等待 10 秒; 网络失败, 超时或无效 JSON 响应会显示错误, 设置页加载失败后可重试.
-- 未命中任何重定向的孤立请求可记录到 PostgreSQL, 可在后台关闭.
+- 未命中任何重定向的孤立请求通过有界异步队列写入 PostgreSQL, 队列满时丢弃新记录; 默认保留 14 天, 每小时清理, 可在后台关闭记录或调整保留天数.
 - 访客 IP 来源可在后台选择, 未配置时使用 `HTTP_X_FORWARDED_FOR`.
 - 提供接口列出当前请求中包含 IP 的请求头, 供后台选择 IP 来源.
 - 管理账号首次访问时在 Web 界面创建, 凭据存储在 PostgreSQL.
@@ -194,7 +194,8 @@ Docker 镜像在运行时通过 `ENV GEOIP_DIR=/data/geoip` 将默认目录设�
   - 过滤优先级最高. 如果过滤后没有剩余字符, 设置无法保存.
 - 访客 IP 来源: 从当前请求的 IP 来源候选列表中选择, 未设置时使用 `HTTP_X_FORWARDED_FOR`.
 - 默认重定向状态: `301`, `302`, `307`, `308`, 默认 `302`.
-- 孤立请求记录: 控制是否把没有产生任何重定向的请求写入 `orphan_requests`.
+- 孤立请求记录: 控制是否把没有产生任何重定向的请求写入 `orphan_requests`. 记录通过有界异步队列写入, 队列满时丢弃新记录, 不阻塞响应.
+- 孤立请求保留天数: 默认 `14`, 范围 `1-3650`. 服务启动后立即清理一次, 之后每小时分批删除超过保留期的记录.
 - Redis 内存上限: 单位 MB, `0` 表示不限制. 保存后通过 `CONFIG SET maxmemory` 和 `CONFIG SET maxmemory-policy allkeys-lfu` 应用. Redis 未启用或不允许 `CONFIG` 时仅记录日志, 不影响设置保存.
 
 管理员账号可在页面右上角的账号设置中修改. 修改账号或密码会轮换会话密钥, 其他已登录会话失效. 退出登录同样会轮换会话密钥并清除会话 Cookie, 已签发 token 立即失效.
@@ -278,6 +279,7 @@ internal/clicklog/    异步点击日志写入
 internal/config/      启动配置
 internal/database/    数据库连接与迁移
 internal/geoip/       IPinfo mmdb 下载, 校验, 装载与缺失回填
+internal/orphanlog/   异步孤立请求写入与保留期清理
 internal/server/      HTTP 路由与处理器
 internal/shortcode/   随机短码生成
 internal/store/       PostgreSQL 数据访问

@@ -82,6 +82,7 @@ export interface AppSettings {
   code_lowercase: boolean
   code_filter: string
   record_orphans: boolean
+  orphan_retention_days: number
   default_redirect_status: number
   redis_max_memory_mb: number
 }

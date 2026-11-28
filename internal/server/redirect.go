@@ -12,6 +12,7 @@ import (
 
 	"github.com/Yeqingky/golinks/internal/cache"
 	"github.com/Yeqingky/golinks/internal/clientip"
+	"github.com/Yeqingky/golinks/internal/orphanlog"
 	"github.com/Yeqingky/golinks/internal/store"
 	"github.com/gin-gonic/gin"
 )
@@ -273,23 +274,19 @@ func (s *Server) renderNotFound(c *gin.Context, domain *cache.Domain, page strin
 
 func (s *Server) recordOrphan(c *gin.Context, domain *cache.Domain, status int) {
 	settings := s.currentSettings()
-	if !settings.RecordOrphans || domain == nil {
+	if !settings.RecordOrphans || domain == nil || s.orphans == nil {
 		return
 	}
 	ip := clientip.Resolve(c.Request, settings.IPSource)
-	err := s.store.RecordOrphan(
-		c.Request.Context(),
-		domain.ID,
-		domain.Host,
-		cut(c.Request.URL.RequestURI(), 2048),
-		status,
-		cut(ip, 64),
-		cut(c.GetHeader("Referer"), 1024),
-		cut(c.GetHeader("User-Agent"), 512),
-	)
-	if err != nil {
-		s.logger.Warn("record orphan request failed", "host", domain.Host, "error", err)
-	}
+	s.orphans.Enqueue(orphanlog.Request{
+		DomainID:   domain.ID,
+		Host:       domain.Host,
+		Path:       cut(c.Request.URL.RequestURI(), 2048),
+		StatusCode: status,
+		IP:         cut(ip, 64),
+		Referer:    cut(c.GetHeader("Referer"), 1024),
+		UserAgent:  cut(c.GetHeader("User-Agent"), 512),
+	})
 }
 
 func (s *Server) serviceUnavailablePage(c *gin.Context) {
