@@ -6,7 +6,6 @@ import { Badge, Button, Card, ErrorAlert, Input, PageHeader, Select, Spinner } f
 import {
   IcChevronLeft,
   IcChevronRight,
-  IcCopy,
   IcInbox,
   IcPencil,
   IcPlus,
@@ -160,9 +159,10 @@ export function LinksView({ onUnauthorized, onManageDomains }: LinksViewProps) {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[860px] border-collapse text-left">
+          <table className="w-full min-w-[960px] border-collapse text-left">
             <thead>
               <tr className="border-b border-line bg-surface-alt text-xs font-medium text-muted">
+                <th className="px-4 py-2.5 font-medium">标题</th>
                 <th className="px-4 py-2.5 font-medium">短链</th>
                 <th className="px-4 py-2.5 font-medium">目标</th>
                 <th className="px-4 py-2.5 text-right font-medium">点击</th>
@@ -173,13 +173,13 @@ export function LinksView({ onUnauthorized, onManageDomains }: LinksViewProps) {
             <tbody className={loading && links.length > 0 ? 'opacity-60' : undefined}>
               {loading && links.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-16 text-center">
+                  <td colSpan={6} className="px-4 py-16 text-center">
                     <Spinner className="h-5 w-5 text-brand" />
                   </td>
                 </tr>
               ) : links.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-14">
+                  <td colSpan={6} className="px-4 py-14">
                     <div className="flex flex-col items-center gap-2 text-center">
                       <IcInbox className="h-7 w-7 text-muted" />
                       <p className="text-sm text-muted">{search ? '没有匹配的短链' : '还没有短链'}</p>
@@ -289,38 +289,29 @@ function LinkRow({ link, onEdit, onDelete }: LinkRowProps) {
 
   return (
     <tr className="border-b border-line last:border-b-0 hover:bg-surface-alt">
+      <td className="max-w-[240px] px-4 py-3 align-middle">
+        <div className="truncate text-sm text-ink" title={link.title}>
+          {link.title}
+        </div>
+      </td>
       <td className="px-4 py-3 align-middle">
-        <div className="flex flex-col gap-0.5">
-          <span className="text-[11px] text-muted">{link.domain_host}</span>
-          <div className="flex items-center gap-1">
-            <a
-              href={`/${link.code}`}
-              target="_blank"
-              rel="noreferrer"
-              className="font-mono text-sm font-medium text-brand hover:underline"
-            >
-              /{link.code}
-            </a>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7"
-              aria-label="复制短链"
-              title="复制短链"
-              onClick={() => void copy(shortURL(link))}
-            >
-              <IcCopy className="h-3.5 w-3.5" />
-            </Button>
-            {label ? (
-              <Badge tone={status === 'pending' ? 'brand' : 'danger'}>{label}</Badge>
-            ) : null}
-          </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            title="复制短链"
+            onClick={() => void copy(shortURL(link))}
+            className="font-mono text-sm font-medium text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+          >
+            {link.domain_host}/{link.code}
+          </button>
+          {label ? (
+            <Badge tone={status === 'pending' ? 'brand' : 'danger'}>{label}</Badge>
+          ) : null}
         </div>
       </td>
       <td className="max-w-[380px] px-4 py-3 align-middle">
         <div className="min-w-0">
-          <div className="truncate text-sm text-ink">{link.title}</div>
-          <div className="truncate text-xs text-muted" title={link.url}>
+          <div className="truncate text-sm text-ink" title={link.url}>
             {link.url}
           </div>
           {link.tags.length > 0 ? (

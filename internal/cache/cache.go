@@ -25,6 +25,9 @@ const (
 	// MaxLinkTTL bounds every redirect entry. A failed invalidation or write
 	// must not keep serving an old target until Redis is restarted.
 	MaxLinkTTL = 5 * time.Minute
+
+	// DomainTTL bounds stale domain rules if an explicit invalidation fails.
+	DomainTTL = 5 * time.Minute
 )
 
 // ErrDisabled is returned by no-op cache checks.
@@ -231,7 +234,7 @@ func (c *redisCache) SetDomain(ctx context.Context, domain Domain) error {
 	}
 	ctx, cancel := queryContext(ctx)
 	defer cancel()
-	if err := c.client.Set(ctx, domainKey(domain.Host), raw, 0).Err(); err != nil {
+	if err := c.client.Set(ctx, domainKey(domain.Host), raw, DomainTTL).Err(); err != nil {
 		c.warn("redis domain set failed", domain.Host, err)
 		return err
 	}

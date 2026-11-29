@@ -1,17 +1,17 @@
 import { useState } from 'react'
+import { ReferersView } from './ReferersView'
 import { LinksView } from './LinksView'
 import { DomainsView } from './DomainsView'
 import { SettingsView } from './SettingsView'
-import { StatsView } from './StatsView'
 import { cx } from './components/ui'
 import { IcChart, IcGear, IcGlobe, IcLink } from './components/icons'
 
-type View = 'stats' | 'links' | 'domains' | 'settings'
+type View = 'referers' | 'links' | 'domains' | 'settings'
 
 const navItems: Array<{ view: View; label: string; Icon: typeof IcLink }> = [
-  { view: 'stats', label: '统计', Icon: IcChart },
   { view: 'links', label: '短链管理', Icon: IcLink },
   { view: 'domains', label: '域名管理', Icon: IcGlobe },
+  { view: 'referers', label: '请求来源', Icon: IcChart },
   { view: 'settings', label: '设置', Icon: IcGear },
 ]
 
@@ -20,7 +20,7 @@ interface WorkspaceProps {
 }
 
 export function Workspace({ onUnauthorized }: WorkspaceProps) {
-  const [view, setView] = useState<View>('stats')
+  const [view, setView] = useState<View>('domains')
 
   return (
     <div className="mx-auto flex w-full max-w-6xl gap-6 px-4 py-6">
@@ -70,8 +70,8 @@ export function Workspace({ onUnauthorized }: WorkspaceProps) {
           ))}
         </nav>
 
-        {view === 'stats' ? (
-          <StatsView onUnauthorized={onUnauthorized} />
+        {view === 'referers' ? (
+          <ReferersView onUnauthorized={onUnauthorized} />
         ) : null}
         {view === 'links' ? (
           <LinksView

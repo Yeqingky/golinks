@@ -101,20 +101,28 @@ func (s *Store) FlushRefs(ctx context.Context, counts map[string]int64, refs []R
 	return nil
 }
 
-// ListRefs returns referer log entries and their total count. A nil since
-// value means all time.
-func (s *Store) ListRefs(ctx context.Context, since *time.Time, limit, offset int) ([]RefRecord, int64, error) {
-	var sinceArg any
-	if since != nil {
-		sinceArg = since
-	}
-
+// ListRefs returns referer log entries and their total count. Query matches
+// visible ref fields and domainID of 0 disables the domain filter.
+func (s *Store) ListRefs(ctx context.Context, query string, domainID int64, limit, offset int) ([]RefRecord, int64, error) {
 	const filter = `
 		WHERE c.referer <> ''
-			AND ($1::timestamptz IS NULL OR c.clicked_at >= $1)`
+			AND ($1 = ''
+				OR c.referer ILIKE '%' || $1 || '%'
+				OR c.ip ILIKE '%' || $1 || '%'
+				OR c.country_name ILIKE '%' || $1 || '%'
+				OR c.country_code ILIKE '%' || $1 || '%'
+				OR l.code ILIKE '%' || $1 || '%'
+				OR l.title ILIKE '%' || $1 || '%'
+				OR d.host ILIKE '%' || $1 || '%')
+			AND ($2 = 0 OR l.domain_id = $2)`
 
 	var total int64
-	if err := s.pool.QueryRow(ctx, "SELECT count(*) FROM clicks c"+filter, sinceArg).Scan(&total); err != nil {
+	if err := s.pool.QueryRow(ctx, `
+		SELECT count(*)
+		FROM clicks c
+		JOIN links l ON l.id = c.link_id
+		JOIN domains d ON d.id = l.domain_id`+filter,
+		query, domainID).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count refs: %w", err)
 	}
 
@@ -125,7 +133,7 @@ func (s *Store) ListRefs(ctx context.Context, since *time.Time, limit, offset in
 		JOIN links l ON l.id = c.link_id
 		JOIN domains d ON d.id = l.domain_id`+filter+`
 		ORDER BY c.clicked_at DESC, c.id DESC
-		LIMIT $2 OFFSET $3`, sinceArg, limit, offset)
+		LIMIT $3 OFFSET $4`, query, domainID, limit, offset)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list refs: %w", err)
 	}

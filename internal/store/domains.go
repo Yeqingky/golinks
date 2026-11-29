@@ -73,6 +73,25 @@ func (s *Store) ListDomains(ctx context.Context) ([]Domain, error) {
 	return domains, nil
 }
 
+// GetDomainByID returns one domain by its id.
+func (s *Store) GetDomainByID(ctx context.Context, id int64) (Domain, error) {
+	var domain Domain
+	err := s.pool.QueryRow(ctx, `
+		SELECT `+domainSelectColumns+`, 0
+		FROM domains d WHERE d.id = $1`, id,
+	).Scan(
+		&domain.ID, &domain.Host, &domain.BaseURL, &domain.NotFoundURL,
+		&domain.InvalidURL, &domain.CreatedAt, &domain.UpdatedAt, &domain.LinkCount,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Domain{}, ErrDomainNotFound
+	}
+	if err != nil {
+		return Domain{}, fmt.Errorf("get domain by id: %w", err)
+	}
+	return domain, nil
+}
+
 // GetDomainByHost returns the domain used to serve the given request host.
 func (s *Store) GetDomainByHost(ctx context.Context, host string) (Domain, error) {
 	var domain Domain

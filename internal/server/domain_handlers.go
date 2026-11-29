@@ -78,6 +78,16 @@ func (s *Server) updateDomain(c *gin.Context) {
 		return
 	}
 
+	existing, err := s.store.GetDomainByID(c.Request.Context(), domainID)
+	if errors.Is(err, store.ErrDomainNotFound) {
+		jsonError(c, http.StatusNotFound, "域名不存在")
+		return
+	}
+	if err != nil {
+		s.internalError(c, err)
+		return
+	}
+
 	domain, err := s.store.UpdateDomain(c.Request.Context(), domainID, params)
 	if errors.Is(err, store.ErrDomainNotFound) {
 		jsonError(c, http.StatusNotFound, "域名不存在")
@@ -91,8 +101,13 @@ func (s *Server) updateDomain(c *gin.Context) {
 		s.internalError(c, err)
 		return
 	}
-	if err := s.cache.DeleteAll(c.Request.Context()); err != nil {
-		s.logger.Warn("invalidate redirect cache after domain update failed", "error", err)
+	if existing.Host != domain.Host {
+		if err := s.cache.DeleteDomain(c.Request.Context(), existing.Host); err != nil {
+			s.logger.Warn("evict old domain host from cache failed", "host", existing.Host, "error", err)
+		}
+		if err := s.cache.DeleteAll(c.Request.Context()); err != nil {
+			s.logger.Warn("invalidate redirect cache after domain host update failed", "error", err)
+		}
 	}
 	s.cacheDomain(c.Request.Context(), domain)
 	c.JSON(http.StatusOK, domain)
@@ -103,6 +118,19 @@ func (s *Server) deleteDomain(c *gin.Context) {
 	if err != nil {
 		jsonError(c, http.StatusBadRequest, "域名 ID 不正确")
 		return
+	}
+	existing, err := s.store.GetDomainByID(c.Request.Context(), domainID)
+	if errors.Is(err, store.ErrDomainNotFound) {
+		jsonError(c, http.StatusNotFound, "域名不存在")
+		return
+	}
+	if err != nil {
+		s.internalError(c, err)
+		return
+	}
+
+	if err := s.cache.DeleteDomain(c.Request.Context(), existing.Host); err != nil {
+		s.logger.Warn("evict domain rule before delete failed", "host", existing.Host, "error", err)
 	}
 	host, err := s.store.DeleteDomain(c.Request.Context(), domainID)
 	if errors.Is(err, store.ErrDomainNotFound) {

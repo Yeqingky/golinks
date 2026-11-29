@@ -29,6 +29,8 @@ type createLinkRequest struct {
 }
 
 type updateLinkRequest struct {
+	DomainID       *int64       `json:"domain_id"`
+	Code           *string      `json:"code"`
 	URL            *string      `json:"url"`
 	Title          *string      `json:"title"`
 	Tags           *[]string    `json:"tags"`
@@ -201,6 +203,24 @@ func (s *Server) updateLink(c *gin.Context) {
 		return
 	}
 
+	domainID := link.DomainID
+	if req.DomainID != nil {
+		if *req.DomainID < 1 {
+			jsonError(c, http.StatusBadRequest, "请选择域名")
+			return
+		}
+		domainID = *req.DomainID
+	}
+
+	code := link.Code
+	if req.Code != nil {
+		code, err = validateCustomCode(*req.Code)
+		if err != nil {
+			jsonError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+
 	target := link.URL
 	if req.URL != nil {
 		target, err = validateTargetURL(*req.URL)
@@ -271,7 +291,15 @@ func (s *Server) updateLink(c *gin.Context) {
 		allowIndexing = *req.AllowIndexing
 	}
 
+	if link.Code != code {
+		if err := s.cache.Delete(c.Request.Context(), link.Code); err != nil {
+			s.logger.Warn("evict old link code from cache failed", "code", link.Code, "error", err)
+		}
+	}
+
 	updated, err := s.store.UpdateLink(c.Request.Context(), linkID, store.UpdateLinkParams{
+		DomainID:       domainID,
+		Code:           code,
 		URL:            target,
 		Title:          title,
 		Tags:           tags,
@@ -286,11 +314,26 @@ func (s *Server) updateLink(c *gin.Context) {
 		jsonError(c, http.StatusNotFound, "短链不存在")
 		return
 	}
+	if errors.Is(err, store.ErrDomainNotFound) {
+		jsonError(c, http.StatusBadRequest, "域名不存在")
+		return
+	}
+	if errors.Is(err, store.ErrCodeTaken) {
+		s.codeConflict(c, code)
+		return
+	}
 	if err != nil {
 		s.internalError(c, err)
 		return
 	}
 
+	if link.Code != updated.Code {
+		// A request can repopulate the old key between the pre-update eviction
+		// and the database update. Remove it again before caching the new code.
+		if err := s.cache.Delete(c.Request.Context(), link.Code); err != nil {
+			s.logger.Warn("evict renamed link cache after update failed", "code", link.Code, "error", err)
+		}
+	}
 	s.syncLinkCache(c.Request.Context(), updated)
 	c.JSON(http.StatusOK, updated)
 }
@@ -302,6 +345,19 @@ func (s *Server) deleteLink(c *gin.Context) {
 		return
 	}
 
+	link, err := s.store.GetLinkByID(c.Request.Context(), linkID)
+	if errors.Is(err, store.ErrNotFound) {
+		jsonError(c, http.StatusNotFound, "短链不存在")
+		return
+	}
+	if err != nil {
+		s.internalError(c, err)
+		return
+	}
+
+	if err := s.cache.Delete(c.Request.Context(), link.Code); err != nil {
+		s.logger.Warn("evict link cache before delete failed", "code", link.Code, "error", err)
+	}
 	code, err := s.store.DeleteLink(c.Request.Context(), linkID)
 	if errors.Is(err, store.ErrNotFound) {
 		jsonError(c, http.StatusNotFound, "短链不存在")

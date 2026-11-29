@@ -10,10 +10,13 @@
   - 404 重定向: 访问不存在的程序路由时跳转.
   - 无效短链重定向: 访问不存在或不可用的单段短链路径时跳转.
 - 短链支持自定义路径, 也可按后台配置的规则随机生成路径.
+- 短链管理列表在短链列前单独显示标题列; 短链列按 `域名/短码` 显示, 点击复制完整短链.
+- 全局滚动条使用 6px 简约样式, 透明轨道, 圆角滑块, 不显示箭头按钮.
+- 短链编辑支持修改所属域名和短码; 修改短码会清理旧 Redis 键并写入新键.
 - 随机路径规则可配置长度范围, 字符类型和过滤字符.
 - 标题必填, 支持标签分类.
 - 搜索同时匹配目标 URL, 短链路径和标题, 并支持按域名筛选.
-- 统计页只展示 ref 日志, 支持全部, 最近 1 年, 最近 30 天, 最近 7 天和最近 24 小时范围, 按时间倒序展示和分页; 7 天, 30 天和 1 年范围按配置时区的自然日零点起算.
+- 请求来源页位于域名管理下方, 只展示 ref 日志, 提供域名筛选, 搜索和分页, 按时间倒序展示.
 - ref 日志只记录带 `Referer` 请求头的有效短链跳转, 包含记录时间, 访客 IP, Referer, User-Agent 和国家信息. 直接访问不写入 ref 日志.
 - GeoIP 数据使用挂载目录中的 `ipinfo_lite.mmdb`. 启动后异步从 `Yeqingky/IPinfo_mmdb` 的最新 GitHub Release 下载, 本地文件存在时用 SHA-256 校验, 每 12 小时检查一次更新. 只有带 `Referer` 的有效短链跳转写入国家信息, 历史 ref 日志只回填缺失国家字段.
 - 后端 API 返回国家展示字段: 台湾显示为 `中国台湾`, 香港显示为 `中国香港`, 澳门显示为 `中国澳门`, 三者 `flag_code` 均为 `CN`. 前端按 `flag_code` 加载 SVG 国旗.
@@ -22,7 +25,7 @@
 - 单链接可允许搜索引擎收录, 默认关闭. 启用后动态生成 `robots.txt` 的 `Allow` 规则, 并在重定向响应中移除 `X-Robots-Tag: noindex`.
 - 支持起始时间和过期时间, 精确到秒.
 - 支持访问次数上限.
-- 所有重定向响应设置 `Cache-Control: no-store`, 避免代理缓存影响统计和日志.
+- 所有重定向响应设置 `Cache-Control: no-store`, 避免代理缓存影响来源和日志.
 - ref 日志和访问计数先缓存在 Go 进程内存, 每 20 秒批量写入 PostgreSQL, 不经过 Redis, 不阻塞重定向响应.
 - 所有操作结果和校验错误使用顶部居中的 Toast 通知.
 - 前端 API 请求包含响应体读取在内最多等待 10 秒; 网络失败, 超时或无效 JSON 响应会显示错误, 设置页加载失败后可重试.
@@ -164,7 +167,7 @@ docker pull ghcr.io/yeqingky/golinks:latest
 | `DATABASE_URL` | `--database-url` | `postgresql://golink:golink@127.0.0.1:5432/golink` | PostgreSQL 连接串 |
 | `LISTEN_HOST` | `--host` | `127.0.0.1` | HTTP 监听地址 |
 | `PORT` | `--port` | `8080` | HTTP 监听端口 |
-| `TIMEZONE` | `--timezone` | `Asia/Singapore` | 统计聚合使用的 IANA 时区 |
+| `TIMEZONE` | `--timezone` | `Asia/Singapore` | 进程使用的 IANA 时区 |
 | `REDIS_ENABLED` | `--redis-enabled` | `false` | 是否启用 Redis 重定向缓存 |
 | `REDIS_ADDR` | `--redis-addr` | `127.0.0.1:6379` | Redis 地址 |
 | `REDIS_PASSWORD` | `--redis-secret` | 空 | Redis 密码, 无密码时留空 |
@@ -225,8 +228,9 @@ Docker 镜像在运行时通过 `ENV GEOIP_DIR=/data/geoip` 将默认目录设�
 - HTTP 服务开始监听后, 后台协程异步检查 Redis 状态.
 - Redis 可用时预热域名规则和当前可重定向的短链规则. 预热前会清理 `golinks:*` 旧键.
 - 请求先查 Redis, 命中后直接重定向并缓冲 ref 日志和访问计数; 未命中时查询 PostgreSQL, 回填 Redis 后响应.
-- 短链缓存 TTL 最长 5 分钟, 无过期时间的短链也按该上限刷新. 命中时会校验快照中的过期时间, 已过期则删除并回源 PostgreSQL.
 - 新增, 修改, 删除短链或域名时同步更新或清理 Redis. 修改短链时先删除旧键再写入新值, 写入失败时再次删除.
+- 修改短码和删除短链时在数据库变更前后各清理一次旧键, 避免并发请求重新回填旧值. 域名主机名变更时删除旧域名键并清理全部短链缓存; 只修改重定向规则时更新域名键.
+- 有到期时间的短链按剩余时间设置 Redis TTL; 命中时再校验快照过期时间, 已过期立即删除并回源 PostgreSQL. 域名缓存键固定 5 分钟 TTL.
 - 达到访问上限或时间窗口失效后, 拒绝的请求会清理对应缓存键.
 - 缓存更新或删除失败时, 旧跳转最多保留 5 分钟.
 - 配置了访问次数上限的短链不进入 Redis 缓存, 重定向时同步预留访问计数, ref 日志随后批量落库, 保证上限严格生效.
@@ -245,7 +249,7 @@ Docker 镜像在运行时通过 `ENV GEOIP_DIR=/data/geoip` 将默认目录设�
 | `POST` | `/api/auth/logout` | 是 | 退出登录并吊销已签发会话 |
 | `GET` | `/api/auth/me` | 是 | 当前管理员 |
 | `PUT` | `/api/account` | 是 | 修改管理员账号或密码 |
-| `GET` | `/api/stats` | 是 | ref 日志, 支持 `range=all/1y/30d/7d/24h`, `page`, `per_page` |
+| `GET` | `/api/refs` | 是 | ref 日志, 支持 `q`, `domain_id`, `page`, `per_page` |
 | `GET` | `/api/links` | 是 | 短链列表, 支持 `q`, `domain_id`, `page`, `per_page` |
 | `POST` | `/api/links` | 是 | 创建短链 |
 | `PATCH` | `/api/links/:id` | 是 | 修改短链 |

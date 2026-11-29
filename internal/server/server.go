@@ -120,7 +120,7 @@ func NewRouter(deps Deps) (*gin.Engine, error) {
 	protected.POST("/auth/logout", s.logout)
 	protected.GET("/auth/me", s.me)
 	protected.PUT("/account", s.updateAccount)
-	protected.GET("/stats", s.stats)
+	protected.GET("/refs", s.listRefs)
 	protected.GET("/links", s.listLinks)
 	protected.POST("/links", s.createLink)
 	protected.PATCH("/links/:id", s.updateLink)

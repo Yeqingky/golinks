@@ -32,7 +32,7 @@ export function LinkDialog({ mode, link, domains, onClose, onSaved, onUnauthoriz
 
   const [selectedDomain, setSelectedDomain] = useState<number>(link?.domain_id ?? domains[0]?.id ?? 0)
   const [url, setUrl] = useState(link?.url ?? '')
-  const [code, setCode] = useState('')
+  const [code, setCode] = useState(link?.code ?? '')
   const [title, setTitle] = useState(link?.title ?? '')
   const [tags, setTags] = useState<string[]>(link?.tags ?? [])
   const [starts, setStarts] = useState(toDatetimeLocal(link?.starts_at ?? null))
@@ -70,8 +70,12 @@ export function LinkDialog({ mode, link, domains, onClose, onSaved, onUnauthoriz
     }
 
     const shortCode = code.trim()
-    if (mode === 'create' && shortCode && !codePattern.test(shortCode)) {
+    if (shortCode && !codePattern.test(shortCode)) {
       fail('短码需为 1-64 位字母、数字、- 或 _')
+      return
+    }
+    if (mode === 'edit' && !shortCode) {
+      fail('请输入短码')
       return
     }
     const cleanTitle = title.trim()
@@ -139,6 +143,8 @@ export function LinkDialog({ mode, link, domains, onClose, onSaved, onUnauthoriz
     setSubmitting(true)
     try {
       const payload = {
+        domain_id: selectedDomain,
+        code: shortCode || undefined,
         url: target,
         title: cleanTitle,
         tags: tagList,
@@ -151,11 +157,7 @@ export function LinkDialog({ mode, link, domains, onClose, onSaved, onUnauthoriz
       }
       const result =
         mode === 'create'
-          ? await api.createLink({
-              ...payload,
-              domain_id: selectedDomain,
-              code: shortCode || undefined,
-            })
+          ? await api.createLink(payload)
           : await api.updateLink(link!.id, payload)
       notify(mode === 'create' ? `已创建 /${result.code}.` : `已保存 /${result.code}.`, 'success')
       onSaved(result)
@@ -190,21 +192,14 @@ export function LinkDialog({ mode, link, domains, onClose, onSaved, onUnauthoriz
       }
     >
       <form id={formId} onSubmit={submit} className="space-y-4">
-        {mode === 'edit' && link ? (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-line bg-surface-alt px-3 py-2 text-sm">
-            <span className="text-muted">域名</span>
-            <span className="text-ink">{link.domain_host}</span>
-            <span className="text-muted">路径</span>
-            <span className="font-mono text-brand">/{link.code}</span>
-          </div>
-        ) : (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <Label htmlFor={domainId}>域名</Label>
             <Select
               id={domainId}
               value={String(selectedDomain)}
               onChange={(event) => setSelectedDomain(Number(event.target.value))}
-              autoFocus
+              autoFocus={mode === 'create'}
             >
               {domains.map((domain) => (
                 <option key={domain.id} value={String(domain.id)}>
@@ -213,7 +208,17 @@ export function LinkDialog({ mode, link, domains, onClose, onSaved, onUnauthoriz
               ))}
             </Select>
           </div>
-        )}
+          <div>
+            <Label htmlFor={codeId}>短码{mode === 'create' ? '（可选）' : ''}</Label>
+            <Input
+              id={codeId}
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+              placeholder={mode === 'create' ? '留空按规则自动生成' : '输入新的短码'}
+              autoComplete="off"
+            />
+          </div>
+        </div>
 
         <div>
           <Label htmlFor={urlId}>目标 URL</Label>
@@ -226,19 +231,6 @@ export function LinkDialog({ mode, link, domains, onClose, onSaved, onUnauthoriz
             autoFocus={mode === 'edit'}
           />
         </div>
-
-        {mode === 'create' ? (
-          <div>
-            <Label htmlFor={codeId}>短码（可选）</Label>
-            <Input
-              id={codeId}
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-              placeholder="留空按规则自动生成"
-              autoComplete="off"
-            />
-          </div>
-        ) : null}
 
         <div>
           <Label htmlFor={titleId}>标题</Label>

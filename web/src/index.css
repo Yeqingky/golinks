@@ -77,6 +77,34 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: var(--muted);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--ink);
+}
+
+*::-webkit-scrollbar-button {
+  display: none;
+}
+
 ::selection {
   background: color-mix(in srgb, var(--brand) 25%, transparent);
 }

@@ -68,6 +68,8 @@ export interface IPSource {
 }
 
 interface LinkInput {
+  domain_id: number
+  code?: string
   url: string
   title: string
   tags: string[]
@@ -79,14 +81,9 @@ interface LinkInput {
   allow_indexing: boolean
 }
 
-export interface CreateLinkInput extends LinkInput {
-  domain_id: number
-  code?: string
-}
+export type CreateLinkInput = LinkInput
 
 export type UpdateLinkInput = LinkInput
-
-export type StatsRange = 'all' | '1y' | '30d' | '7d' | '24h'
 
 export interface RefRecord {
   id: number
@@ -101,8 +98,9 @@ export interface RefRecord {
   clicked_at: string
 }
 
-export interface Stats {
-  range: StatsRange
+export interface RefList {
+  q: string
+  domain_id: number
   page: number
   per_page: number
   total: number

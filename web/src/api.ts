@@ -7,9 +7,8 @@ import type {
   IPSource,
   Link,
   LinkList,
+  RefList,
   SetupStatus,
-  Stats,
-  StatsRange,
   UpdateLinkInput,
 } from './types'
 
@@ -99,13 +98,18 @@ export const api = {
       body: JSON.stringify(password ? { username, password } : { username }),
     }),
 
-  stats: (range: StatsRange, page: number, perPage: number) => {
+  refs: (page: number, perPage: number, query: string, domainID = 0) => {
     const params = new URLSearchParams({
-      range,
       page: String(page),
       per_page: String(perPage),
     })
-    return request<Stats>(`/api/stats?${params.toString()}`)
+    if (query) {
+      params.set('q', query)
+    }
+    if (domainID > 0) {
+      params.set('domain_id', String(domainID))
+    }
+    return request<RefList>(`/api/refs?${params.toString()}`)
   },
 
   listLinks: (page: number, perPage: number, query: string, domainID = 0) => {

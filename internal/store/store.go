@@ -65,6 +65,8 @@ type CreateLinkParams struct {
 
 // UpdateLinkParams describes the complete editable state of a link.
 type UpdateLinkParams struct {
+	DomainID       int64
+	Code           string
 	URL            string
 	Title          string
 	Tags           []string
@@ -200,21 +202,22 @@ func (s *Store) ListLinks(ctx context.Context, query string, domainID int64, lim
 	return links, total, nil
 }
 
-// UpdateLink replaces the editable fields of a link. The domain and code are
-// immutable.
+// UpdateLink replaces the editable fields of a link, including its domain and
+// short code.
 func (s *Store) UpdateLink(ctx context.Context, id int64, params UpdateLinkParams) (Link, error) {
 	row := s.pool.QueryRow(ctx, `
 		WITH updated AS (
 			UPDATE links
-			SET url = $2, title = $3, tags = $4, starts_at = $5,
-				expires_at = $6, max_clicks = $7, redirect_status = $8,
-				forward_query = $9, allow_indexing = $10, updated_at = now()
+			SET domain_id = $2, code = $3, url = $4, title = $5, tags = $6,
+				starts_at = $7, expires_at = $8, max_clicks = $9,
+				redirect_status = $10, forward_query = $11,
+				allow_indexing = $12, updated_at = now()
 			WHERE id = $1
 			RETURNING *
 		)
 		SELECT `+linkSelectColumns+` FROM updated l JOIN domains d ON d.id = l.domain_id`,
-		id, params.URL, params.Title, params.Tags, params.StartsAt,
-		params.ExpiresAt, params.MaxClicks, params.RedirectStatus,
+		id, params.DomainID, params.Code, params.URL, params.Title, params.Tags,
+		params.StartsAt, params.ExpiresAt, params.MaxClicks, params.RedirectStatus,
 		params.ForwardQuery, params.AllowIndexing,
 	)
 	link, err := scanLink(row)
@@ -222,6 +225,15 @@ func (s *Store) UpdateLink(ctx context.Context, id int64, params UpdateLinkParam
 		return Link{}, ErrNotFound
 	}
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) {
+			if pgErr.Code == "23505" && pgErr.ConstraintName == "links_code_key" {
+				return Link{}, ErrCodeTaken
+			}
+			if pgErr.Code == "23503" && pgErr.ConstraintName == "links_domain_id_fkey" {
+				return Link{}, ErrDomainNotFound
+			}
+		}
 		return Link{}, fmt.Errorf("update link: %w", err)
 	}
 	return link, nil
