@@ -20,7 +20,7 @@ interface WorkspaceProps {
 }
 
 export function Workspace({ onUnauthorized }: WorkspaceProps) {
-  const [view, setView] = useState<View>('domains')
+  const [view, setView] = useState<View>('links')
 
   return (
     <div className="mx-auto flex w-full max-w-6xl gap-6 px-4 py-6">
