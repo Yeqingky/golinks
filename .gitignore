@@ -13,6 +13,9 @@ bin/
 data/*
 !data/go.mod
 
+# Local compose overrides
+docker-compose.override.yml
+
 # Editor and OS files
 .idea/
 .vscode/

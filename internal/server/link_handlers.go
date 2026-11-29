@@ -317,46 +317,6 @@ func (s *Server) deleteLink(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
-func (s *Server) overview(c *gin.Context) {
-	overview, err := s.store.Overview(c.Request.Context())
-	if err != nil {
-		s.internalError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, overview)
-}
-
-func (s *Server) linkStats(c *gin.Context) {
-	linkID, err := parseIDParam(c)
-	if err != nil {
-		jsonError(c, http.StatusBadRequest, "短链 ID 不正确")
-		return
-	}
-	days := intQuery(c, "days", 30, 1, 365)
-
-	link, err := s.store.GetLinkByID(c.Request.Context(), linkID)
-	if errors.Is(err, store.ErrNotFound) {
-		jsonError(c, http.StatusNotFound, "短链不存在")
-		return
-	}
-	if err != nil {
-		s.internalError(c, err)
-		return
-	}
-
-	stats, err := s.store.LinkStats(c.Request.Context(), linkID, days, s.timezone)
-	if err != nil {
-		s.internalError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{
-		"link":     link,
-		"days":     days,
-		"daily":    stats.Daily,
-		"referers": stats.Referers,
-	})
-}
-
 func (s *Server) syncLinkCache(ctx context.Context, link store.Link) {
 	// Remove the previous rule first. If the following SET fails, the redirect
 	// falls back to PostgreSQL instead of keeping the old target until the

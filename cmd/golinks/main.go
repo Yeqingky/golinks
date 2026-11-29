@@ -21,7 +21,6 @@ import (
 	"github.com/Yeqingky/golinks/internal/config"
 	"github.com/Yeqingky/golinks/internal/database"
 	"github.com/Yeqingky/golinks/internal/geoip"
-	"github.com/Yeqingky/golinks/internal/orphanlog"
 	"github.com/Yeqingky/golinks/internal/server"
 	"github.com/Yeqingky/golinks/internal/store"
 	"github.com/Yeqingky/golinks/internal/warm"
@@ -77,11 +76,8 @@ func run() error {
 		backfiller.Trigger()
 	})
 
-	clicks := clicklog.New(st, redirectCache, geoService, logger)
+	clicks := clicklog.New(st, geoService, logger)
 	defer clicks.Close()
-
-	orphans := orphanlog.New(st, logger)
-	defer orphans.Close()
 
 	authService := auth.New(st)
 	webFS, err := fs.Sub(golinks.WebDist, "web/dist")
@@ -101,7 +97,6 @@ func run() error {
 		Store:    st,
 		Cache:    redirectCache,
 		Clicks:   clicks,
-		Orphans:  orphans,
 		Auth:     authService,
 		Logger:   logger,
 		WebFS:    webFS,
@@ -131,7 +126,6 @@ func run() error {
 	warmer := &warm.Warmer{Store: st, Cache: redirectCache, Logger: logger}
 	go warmer.Run(ctx)
 	go backfiller.Run(ctx)
-	go orphanlog.RunCleaner(ctx, st, logger)
 	updaterDone := make(chan struct{})
 	go func() {
 		defer close(updaterDone)

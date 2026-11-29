@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"fmt"
-	"time"
 )
 
 // GeoClick is a click awaiting country resolution.
@@ -16,7 +15,7 @@ type GeoClick struct {
 func (s *Store) MissingGeoBatch(ctx context.Context, afterID int64, limit int) ([]GeoClick, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, ip FROM clicks
-		WHERE country_code = '' AND ip <> '' AND id > $1
+		WHERE country_code = '' AND ip <> '' AND referer <> '' AND id > $1
 		ORDER BY id
 		LIMIT $2`, afterID, limit)
 	if err != nil {
@@ -48,81 +47,4 @@ func (s *Store) UpdateClickGeo(ctx context.Context, clickID int64, countryCode, 
 		return fmt.Errorf("update click geo: %w", err)
 	}
 	return nil
-}
-
-// LinkRank is one row of the link visit ranking.
-type LinkRank struct {
-	ID         int64  `json:"id"`
-	Code       string `json:"code"`
-	Title      string `json:"title"`
-	DomainHost string `json:"domain_host"`
-	Clicks     int64  `json:"clicks"`
-}
-
-// CountryRank is one row of the country visit ranking.
-type CountryRank struct {
-	Code   string `json:"code"`
-	Name   string `json:"name"`
-	Clicks int64  `json:"clicks"`
-}
-
-// Rankings returns link and country visit rankings since the given time. A nil
-// since value means all time.
-func (s *Store) Rankings(ctx context.Context, since *time.Time, limit int) ([]LinkRank, []CountryRank, error) {
-	var sinceArg any
-	if since != nil {
-		sinceArg = since
-	}
-
-	linkRows, err := s.pool.Query(ctx, `
-		SELECT l.id, l.code, l.title, d.host, count(*) AS clicks
-		FROM clicks c
-		JOIN links l ON l.id = c.link_id
-		JOIN domains d ON d.id = l.domain_id
-		WHERE ($1::timestamptz IS NULL OR c.clicked_at >= $1)
-		GROUP BY l.id, l.code, l.title, d.host
-		ORDER BY clicks DESC, l.code ASC
-		LIMIT $2`, sinceArg, limit)
-	if err != nil {
-		return nil, nil, fmt.Errorf("link ranking: %w", err)
-	}
-	defer linkRows.Close()
-
-	links := make([]LinkRank, 0, limit)
-	for linkRows.Next() {
-		var rank LinkRank
-		if err := linkRows.Scan(&rank.ID, &rank.Code, &rank.Title, &rank.DomainHost, &rank.Clicks); err != nil {
-			return nil, nil, fmt.Errorf("scan link rank: %w", err)
-		}
-		links = append(links, rank)
-	}
-	if err := linkRows.Err(); err != nil {
-		return nil, nil, fmt.Errorf("link ranking: %w", err)
-	}
-
-	countryRows, err := s.pool.Query(ctx, `
-		SELECT country_code, max(country_name) AS name, count(*) AS clicks
-		FROM clicks
-		WHERE country_code <> '' AND ($1::timestamptz IS NULL OR clicked_at >= $1)
-		GROUP BY country_code
-		ORDER BY clicks DESC, country_code ASC
-		LIMIT $2`, sinceArg, limit)
-	if err != nil {
-		return nil, nil, fmt.Errorf("country ranking: %w", err)
-	}
-	defer countryRows.Close()
-
-	countries := make([]CountryRank, 0, limit)
-	for countryRows.Next() {
-		var rank CountryRank
-		if err := countryRows.Scan(&rank.Code, &rank.Name, &rank.Clicks); err != nil {
-			return nil, nil, fmt.Errorf("scan country rank: %w", err)
-		}
-		countries = append(countries, rank)
-	}
-	if err := countryRows.Err(); err != nil {
-		return nil, nil, fmt.Errorf("country ranking: %w", err)
-	}
-
-	return links, countries, nil
 }

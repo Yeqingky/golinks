@@ -4,7 +4,6 @@ import type { Domain, Link } from './types'
 import type { DialogState } from './dashboardState'
 import { Badge, Button, Card, ErrorAlert, Input, PageHeader, Select, Spinner } from './components/ui'
 import {
-  IcChart,
   IcChevronLeft,
   IcChevronRight,
   IcCopy,
@@ -17,7 +16,6 @@ import {
 import { formatDate, formatNumber, linkState, shortURL } from './lib/format'
 import { useCopy } from './lib/useCopy'
 import { LinkDialog } from './LinkDialog'
-import { StatsDialog } from './StatsDialog'
 import { DeleteLinkDialog } from './DeleteLinkDialog'
 
 const PER_PAGE = 20
@@ -193,7 +191,6 @@ export function LinksView({ onUnauthorized, onManageDomains }: LinksViewProps) {
                   <LinkRow
                     key={link.id}
                     link={link}
-                    onStats={() => setDialog({ kind: 'stats', link })}
                     onEdit={() => setDialog({ kind: 'edit', link })}
                     onDelete={() => setDialog({ kind: 'delete', link })}
                   />
@@ -264,14 +261,6 @@ export function LinksView({ onUnauthorized, onManageDomains }: LinksViewProps) {
         />
       ) : null}
 
-      {dialog?.kind === 'stats' ? (
-        <StatsDialog
-          link={dialog.link}
-          onClose={() => setDialog(null)}
-          onUnauthorized={onUnauthorized}
-        />
-      ) : null}
-
       {dialog?.kind === 'delete' ? (
         <DeleteLinkDialog
           link={dialog.link}
@@ -289,12 +278,11 @@ export function LinksView({ onUnauthorized, onManageDomains }: LinksViewProps) {
 
 interface LinkRowProps {
   link: Link
-  onStats: () => void
   onEdit: () => void
   onDelete: () => void
 }
 
-function LinkRow({ link, onStats, onEdit, onDelete }: LinkRowProps) {
+function LinkRow({ link, onEdit, onDelete }: LinkRowProps) {
   const { copy } = useCopy()
   const status = linkState(link)
   const label = status === 'active' ? null : stateLabels[status]
@@ -352,15 +340,6 @@ function LinkRow({ link, onStats, onEdit, onDelete }: LinkRowProps) {
       <td className="px-4 py-3 align-middle text-sm text-muted">{formatDate(link.created_at)}</td>
       <td className="px-4 py-3 align-middle">
         <div className="flex items-center justify-end gap-0.5">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={`查看 /${link.code} 的统计`}
-            title="统计"
-            onClick={onStats}
-          >
-            <IcChart className="h-4 w-4" />
-          </Button>
           <Button
             variant="ghost"
             size="icon"

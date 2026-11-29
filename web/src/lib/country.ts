@@ -1,10 +1,3 @@
-const chinaLabels: Record<string, string> = {
-  CN: '中国',
-  TW: '中国台湾',
-  HK: '中国香港',
-  MO: '中国澳门',
-}
-
 const flagURLs = import.meta.glob<string>('/node_modules/country-flag-icons/3x2/*.svg', {
   eager: true,
   query: '?url',
@@ -19,18 +12,6 @@ for (const [path, url] of Object.entries(flagURLs)) {
   }
 }
 
-export function countryLabel(code: string, fallback: string): string {
-  const normalized = code.toUpperCase()
-  if (chinaLabels[normalized]) {
-    return chinaLabels[normalized]
-  }
-  return fallback || normalized || '未知'
-}
-
-export function countryFlagURL(code: string): string | undefined {
-  const normalized = code.toUpperCase()
-  if (normalized === 'TW' || normalized === 'HK' || normalized === 'MO') {
-    return flags.get('CN')
-  }
-  return flags.get(normalized)
+export function countryFlagURL(flagCode: string): string | undefined {
+  return flags.get(flagCode.toUpperCase())
 }

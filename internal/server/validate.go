@@ -15,12 +15,11 @@ import (
 )
 
 const (
-	maxTitleRunes          = 256
-	maxTags                = 10
-	maxTagRunes            = 32
-	maxCodeLength          = 64
-	maxRedisMemory         = 1_048_576
-	maxOrphanRetentionDays = 3650
+	maxTitleRunes  = 256
+	maxTags        = 10
+	maxTagRunes    = 32
+	maxCodeLength  = 64
+	maxRedisMemory = 1_048_576
 )
 
 var (
@@ -225,9 +224,6 @@ func validateSettings(raw store.Settings) (store.Settings, error) {
 	if raw.RedisMaxMemoryMB < 0 || raw.RedisMaxMemoryMB > maxRedisMemory {
 		return store.Settings{}, errors.New("Redis 内存上限超出范围")
 	}
-	if raw.OrphanRetentionDays < 1 || raw.OrphanRetentionDays > maxOrphanRetentionDays {
-		return store.Settings{}, errors.New("孤立请求保留天数需在 1-3650 之间")
-	}
 
 	return store.Settings{
 		IPSource:              ipSource,
@@ -237,8 +233,6 @@ func validateSettings(raw store.Settings) (store.Settings, error) {
 		CodeUppercase:         raw.CodeUppercase,
 		CodeLowercase:         raw.CodeLowercase,
 		CodeFilter:            codeFilter,
-		RecordOrphans:         raw.RecordOrphans,
-		OrphanRetentionDays:   raw.OrphanRetentionDays,
 		DefaultRedirectStatus: raw.DefaultRedirectStatus,
 		RedisMaxMemoryMB:      raw.RedisMaxMemoryMB,
 	}, nil

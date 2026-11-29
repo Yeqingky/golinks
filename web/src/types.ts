@@ -24,29 +24,6 @@ export interface LinkList {
   per_page: number
 }
 
-export interface Overview {
-  total_links: number
-  total_clicks: number
-  clicks_7d: number
-}
-
-export interface DailyCount {
-  date: string
-  clicks: number
-}
-
-export interface RefererCount {
-  referer: string
-  clicks: number
-}
-
-export interface LinkStats {
-  link: Link
-  days: number
-  daily: DailyCount[]
-  referers: RefererCount[]
-}
-
 export interface Account {
   username: string
 }
@@ -81,8 +58,6 @@ export interface AppSettings {
   code_uppercase: boolean
   code_lowercase: boolean
   code_filter: string
-  record_orphans: boolean
-  orphan_retention_days: number
   default_redirect_status: number
   redis_max_memory_mb: number
 }
@@ -111,25 +86,25 @@ export interface CreateLinkInput extends LinkInput {
 
 export type UpdateLinkInput = LinkInput
 
-export type StatsRange = 'all' | '30d' | '7d' | '24h'
+export type StatsRange = 'all' | '1y' | '30d' | '7d' | '24h'
 
-export interface LinkRank {
+export interface RefRecord {
   id: number
-  code: string
-  title: string
+  link_id: number
   domain_host: string
-  clicks: number
-}
-
-export interface CountryRank {
   code: string
-  name: string
-  clicks: number
+  referer: string
+  ip: string
+  country_code: string
+  country_name: string
+  flag_code: string
+  clicked_at: string
 }
 
 export interface Stats {
   range: StatsRange
-  links: LinkRank[]
-  countries: CountryRank[]
-  geo_configured: boolean
+  page: number
+  per_page: number
+  total: number
+  items: RefRecord[]
 }

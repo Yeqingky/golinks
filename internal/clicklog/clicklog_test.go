@@ -2,27 +2,38 @@ package clicklog
 
 import (
 	"context"
-	"errors"
 	"log/slog"
+	"sync"
 	"testing"
-	"time"
 
 	"github.com/Yeqingky/golinks/internal/geoip"
 	"github.com/Yeqingky/golinks/internal/store"
 )
 
 type fakeStore struct {
-	channel chan store.ClickInfo
+	mu      sync.Mutex
+	counts  map[string]int64
+	refs    []store.RefLog
 	allowed bool
 	err     error
 }
 
-func (f *fakeStore) RecordClick(ctx context.Context, code string, info store.ClickInfo) (bool, error) {
-	if code != "abc" {
-		return false, errors.New("unexpected code")
+func (f *fakeStore) ReserveClick(context.Context, string) (bool, error) {
+	return f.allowed, nil
+}
+
+func (f *fakeStore) FlushRefs(_ context.Context, counts map[string]int64, refs []store.RefLog) error {
+	if f.err != nil {
+		return f.err
 	}
-	f.channel <- info
-	return f.allowed, f.err
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.counts = make(map[string]int64, len(counts))
+	for code, delta := range counts {
+		f.counts[code] = delta
+	}
+	f.refs = append([]store.RefLog(nil), refs...)
+	return nil
 }
 
 type fakeGeo struct{}
@@ -34,31 +45,66 @@ func (fakeGeo) Lookup(ip string) geoip.Country {
 	return geoip.Country{}
 }
 
-func TestRecorderWritesQueuedClick(t *testing.T) {
-	events := make(chan store.ClickInfo, 1)
-	recorder := New(&fakeStore{channel: events, allowed: true}, noopDelete{}, fakeGeo{}, slog.Default())
-	recorder.Enqueue("abc", store.ClickInfo{IP: "203.0.113.10"})
+func TestRecorderFlushesReferedClick(t *testing.T) {
+	clickStore := &fakeStore{allowed: true}
+	recorder := New(clickStore, fakeGeo{}, slog.Default())
+	recorder.Enqueue("abc", store.ClickInfo{Referer: "https://example.com", IP: "203.0.113.10"})
+	recorder.flush()
 
-	select {
-	case info := <-events:
-		if info.IP != "203.0.113.10" {
-			t.Fatalf("click IP = %q", info.IP)
-		}
-		if info.CountryCode != "CN" || info.CountryName != "China" {
-			t.Fatalf("click country = %q %q, want CN China", info.CountryCode, info.CountryName)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("click was not written")
+	if len(clickStore.refs) != 1 {
+		t.Fatalf("refs = %d, want 1", len(clickStore.refs))
+	}
+	ref := clickStore.refs[0]
+	if ref.Code != "abc" || ref.Referer != "https://example.com" {
+		t.Fatalf("ref = %+v", ref)
+	}
+	if ref.CountryCode != "CN" || ref.CountryName != "China" {
+		t.Fatalf("ref country = %q %q, want CN China", ref.CountryCode, ref.CountryName)
+	}
+	if clickStore.counts["abc"] != 1 {
+		t.Fatalf("count = %d, want 1", clickStore.counts["abc"])
 	}
 	recorder.Close()
 }
 
-type noopDelete struct{}
+func TestRecorderSkipsRefForDirectVisit(t *testing.T) {
+	clickStore := &fakeStore{allowed: true}
+	recorder := New(clickStore, fakeGeo{}, slog.Default())
+	recorder.Enqueue("abc", store.ClickInfo{IP: "203.0.113.10"})
+	recorder.flush()
 
-func (noopDelete) Delete(context.Context, string) error { return nil }
-
-func TestRecorderStopsAfterClose(t *testing.T) {
-	recorder := New(&fakeStore{channel: make(chan store.ClickInfo, 10), allowed: true}, noopDelete{}, nil, slog.Default())
+	if len(clickStore.refs) != 0 {
+		t.Fatalf("refs = %d, want 0", len(clickStore.refs))
+	}
+	if clickStore.counts["abc"] != 1 {
+		t.Fatalf("count = %d, want 1", clickStore.counts["abc"])
+	}
 	recorder.Close()
-	recorder.Enqueue("abc", store.ClickInfo{})
+}
+
+func TestRecorderReservedClickDoesNotCountTwice(t *testing.T) {
+	clickStore := &fakeStore{allowed: true}
+	recorder := New(clickStore, fakeGeo{}, slog.Default())
+	recorder.EnqueueReserved("abc", store.ClickInfo{Referer: "https://example.com", IP: "203.0.113.10"})
+	recorder.flush()
+
+	if len(clickStore.refs) != 1 {
+		t.Fatalf("refs = %d, want 1", len(clickStore.refs))
+	}
+	if len(clickStore.counts) != 0 {
+		t.Fatalf("counts = %v, want empty", clickStore.counts)
+	}
+	recorder.Close()
+}
+
+func TestRecorderFlushesOnClose(t *testing.T) {
+	clickStore := &fakeStore{allowed: true}
+	recorder := New(clickStore, nil, slog.Default())
+	recorder.Enqueue("abc", store.ClickInfo{Referer: "https://example.com"})
+	recorder.Close()
+
+	if len(clickStore.refs) != 1 || clickStore.counts["abc"] != 1 {
+		t.Fatalf("close flush = %d refs, count %d", len(clickStore.refs), clickStore.counts["abc"])
+	}
+	recorder.Enqueue("abc", store.ClickInfo{Referer: "https://example.com"})
 }

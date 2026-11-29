@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, errorMessage, UnauthorizedError } from './api'
 import type { Domain, Link } from './types'
-import { Button, CheckboxField, Input, Label, Modal, Select, Spinner } from './components/ui'
+import { Button, CheckboxField, Input, Label, Modal, Select, Spinner, TagInput } from './components/ui'
 import { useToast } from './components/toast'
 import { fromDatetimeLocal, toDatetimeLocal } from './lib/format'
 
@@ -17,20 +17,6 @@ interface LinkDialogProps {
 
 const codePattern = /^[A-Za-z0-9_-]{1,64}$/
 const redirectStatuses = [301, 302, 307, 308]
-
-function splitTags(value: string): string[] {
-  const tags: string[] = []
-  const seen = new Set<string>()
-  for (const raw of value.split(/[,，]/)) {
-    const tag = raw.trim()
-    if (!tag || seen.has(tag)) {
-      continue
-    }
-    seen.add(tag)
-    tags.push(tag)
-  }
-  return tags
-}
 
 export function LinkDialog({ mode, link, domains, onClose, onSaved, onUnauthorized }: LinkDialogProps) {
   const formId = useId()
@@ -48,7 +34,7 @@ export function LinkDialog({ mode, link, domains, onClose, onSaved, onUnauthoriz
   const [url, setUrl] = useState(link?.url ?? '')
   const [code, setCode] = useState('')
   const [title, setTitle] = useState(link?.title ?? '')
-  const [tags, setTags] = useState((link?.tags ?? []).join(', '))
+  const [tags, setTags] = useState<string[]>(link?.tags ?? [])
   const [starts, setStarts] = useState(toDatetimeLocal(link?.starts_at ?? null))
   const [expires, setExpires] = useState(toDatetimeLocal(link?.expires_at ?? null))
   const [maxClicks, setMaxClicks] = useState(link?.max_clicks?.toString() ?? '')
@@ -97,7 +83,7 @@ export function LinkDialog({ mode, link, domains, onClose, onSaved, onUnauthoriz
       fail('标题不能超过 256 个字符')
       return
     }
-    const tagList = splitTags(tags)
+    const tagList = [...new Set(tags.map((tag) => tag.trim()).filter(Boolean))]
     if (tagList.length > 10) {
       fail('标签不能超过 10 个')
       return
@@ -267,14 +253,28 @@ export function LinkDialog({ mode, link, domains, onClose, onSaved, onUnauthoriz
 
         <div>
           <Label htmlFor={tagsId}>标签（可选）</Label>
-          <Input
+          <TagInput
             id={tagsId}
             value={tags}
-            onChange={(event) => setTags(event.target.value)}
-            placeholder="使用英文逗号分隔"
-            autoComplete="off"
+            onChange={setTags}
+            placeholder="输入后按 Enter 添加"
           />
         </div>
+
+        <div className="flex flex-wrap gap-x-6 gap-y-2">
+          <CheckboxField
+            label="转发查询参数"
+            checked={forwardQuery}
+            onChange={setForwardQuery}
+          />
+          <CheckboxField
+            label="允许搜索引擎收录"
+            checked={allowIndexing}
+            onChange={setAllowIndexing}
+          />
+        </div>
+
+        <div className="border-t border-line" />
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
@@ -323,19 +323,6 @@ export function LinkDialog({ mode, link, domains, onClose, onSaved, onUnauthoriz
               ))}
             </Select>
           </div>
-        </div>
-
-        <div className="flex flex-wrap gap-x-6 gap-y-2">
-          <CheckboxField
-            label="转发查询参数"
-            checked={forwardQuery}
-            onChange={setForwardQuery}
-          />
-          <CheckboxField
-            label="允许搜索引擎收录"
-            checked={allowIndexing}
-            onChange={setAllowIndexing}
-          />
         </div>
       </form>
     </Modal>

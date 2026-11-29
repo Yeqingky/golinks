@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom'
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { IcX } from './icons'
 
 export function cx(...classes: Array<string | false | null | undefined>): string {
@@ -177,6 +177,96 @@ export function Select({ className, children, ...props }: SelectHTMLAttributes<H
     >
       {children}
     </select>
+  )
+}
+
+export function TagInput({
+  id,
+  value,
+  onChange,
+  placeholder,
+  maxTags = 10,
+}: {
+  id?: string
+  value: string[]
+  onChange: (tags: string[]) => void
+  placeholder?: string
+  maxTags?: number
+}) {
+  const [draft, setDraft] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  const addTags = (raw: string) => {
+    const next = [...value]
+    for (const part of raw.split(/[,，\n]/)) {
+      const tag = part.trim()
+      if (!tag || next.length >= maxTags || next.includes(tag)) {
+        continue
+      }
+      next.push(tag)
+    }
+    if (next.length !== value.length) {
+      onChange(next)
+    }
+    setDraft('')
+  }
+
+  return (
+    <div
+      className={cx(
+        'flex min-h-9 w-full flex-wrap items-center gap-1.5 rounded-md border border-input-line bg-input px-2 py-1.5',
+        'focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/20',
+      )}
+      onClick={() => inputRef.current?.focus()}
+    >
+      {value.map((tag) => (
+        <span
+          key={tag}
+          className="inline-flex max-w-full items-center gap-1 rounded bg-accent-soft py-0.5 pl-2 pr-1 text-xs text-brand"
+        >
+          <span className="truncate">{tag}</span>
+          <button
+            type="button"
+            aria-label={`移除标签 ${tag}`}
+            onClick={() => onChange(value.filter((item) => item !== tag))}
+            className="rounded p-0.5 text-brand/70 transition-colors hover:bg-brand/10 hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+          >
+            <IcX className="h-3 w-3" />
+          </button>
+        </span>
+      ))}
+      <input
+        ref={inputRef}
+        id={id}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => addTags(draft)}
+        onPaste={(event) => {
+          const text = event.clipboardData.getData('text')
+          if (!/[,，\n]/.test(text)) {
+            return
+          }
+          event.preventDefault()
+          addTags(text)
+        }}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) {
+            return
+          }
+          if (event.key === 'Enter' || event.key === ',' || event.key === '，') {
+            event.preventDefault()
+            addTags(draft)
+            return
+          }
+          if (event.key === 'Backspace' && draft === '' && value.length > 0) {
+            onChange(value.slice(0, -1))
+          }
+        }}
+        placeholder={value.length === 0 ? placeholder : undefined}
+        autoComplete="off"
+        className="h-7 min-w-[8rem] flex-1 bg-transparent px-1 text-sm text-ink outline-none placeholder:text-muted"
+      />
+    </div>
   )
 }
 

@@ -76,8 +76,9 @@ type UpdateLinkParams struct {
 	AllowIndexing  bool
 }
 
-// ClickInfo is stored for every redirect.
+// ClickInfo is the per-request data used for ref logs and click counters.
 type ClickInfo struct {
+	ClickedAt   time.Time
 	Referer     string
 	UserAgent   string
 	IP          string
@@ -95,31 +96,6 @@ type CacheEntry struct {
 	ForwardQuery  bool
 	AllowIndexing bool
 	ExpiresAt     *time.Time
-}
-
-// Overview holds the dashboard counters.
-type Overview struct {
-	TotalLinks  int64 `json:"total_links"`
-	TotalClicks int64 `json:"total_clicks"`
-	Clicks7d    int64 `json:"clicks_7d"`
-}
-
-// DailyCount is one day of redirect activity.
-type DailyCount struct {
-	Date   string `json:"date"`
-	Clicks int64  `json:"clicks"`
-}
-
-// RefererCount aggregates clicks by referer.
-type RefererCount struct {
-	Referer string `json:"referer"`
-	Clicks  int64  `json:"clicks"`
-}
-
-// LinkStats is the analytics payload for one link.
-type LinkStats struct {
-	Daily    []DailyCount   `json:"daily"`
-	Referers []RefererCount `json:"referers"`
 }
 
 // Store wraps all PostgreSQL access.
@@ -265,31 +241,26 @@ func (s *Store) DeleteLink(ctx context.Context, id int64) (string, error) {
 	return code, nil
 }
 
-// RecordClick inserts a click and increments the link counter atomically. It
-// returns false when the link is outside its time window or has reached its
-// click limit, in which case no click is recorded.
-func (s *Store) RecordClick(ctx context.Context, code string, info ClickInfo) (bool, error) {
-	var allowed bool
+// ReserveClick increments the link counter and reports whether the link is
+// currently active. It is used only for links with a click limit, where the
+// limit must be enforced synchronously.
+func (s *Store) ReserveClick(ctx context.Context, code string) (bool, error) {
+	var id int64
 	err := s.pool.QueryRow(ctx, `
-		WITH updated AS (
-			UPDATE links
-			SET click_count = click_count + 1
-			WHERE code = $1
-				AND (starts_at IS NULL OR starts_at <= now())
-				AND (expires_at IS NULL OR expires_at > now())
-				AND (max_clicks IS NULL OR click_count < max_clicks)
-			RETURNING id
-		), inserted AS (
-			INSERT INTO clicks (link_id, referer, user_agent, ip, country_code, country_name)
-			SELECT id, $2, $3, $4, $5, $6 FROM updated
-		)
-		SELECT EXISTS(SELECT 1 FROM updated)`,
-		code, info.Referer, info.UserAgent, info.IP, info.CountryCode, info.CountryName,
-	).Scan(&allowed)
-	if err != nil {
-		return false, fmt.Errorf("record click: %w", err)
+		UPDATE links
+		SET click_count = click_count + 1
+		WHERE code = $1
+			AND (starts_at IS NULL OR starts_at <= now())
+			AND (expires_at IS NULL OR expires_at > now())
+			AND (max_clicks IS NULL OR click_count < max_clicks)
+		RETURNING id`, code).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
 	}
-	return allowed, nil
+	if err != nil {
+		return false, fmt.Errorf("reserve click: %w", err)
+	}
+	return true, nil
 }
 
 // ListCacheEntries returns a batch of currently redirectable links for Redis
@@ -327,89 +298,6 @@ func (s *Store) ListCacheEntries(ctx context.Context, afterID int64, limit int) 
 		return nil, fmt.Errorf("list cache entries: %w", err)
 	}
 	return entries, nil
-}
-
-// Overview returns the counters shown on the dashboard.
-func (s *Store) Overview(ctx context.Context) (Overview, error) {
-	var overview Overview
-	err := s.pool.QueryRow(ctx, `
-		SELECT
-			(SELECT count(*) FROM links),
-			(SELECT COALESCE(sum(click_count), 0) FROM links),
-			(SELECT count(*) FROM clicks WHERE clicked_at >= now() - interval '7 days')
-	`).Scan(&overview.TotalLinks, &overview.TotalClicks, &overview.Clicks7d)
-	if err != nil {
-		return Overview{}, fmt.Errorf("overview: %w", err)
-	}
-	return overview, nil
-}
-
-// LinkStats returns a zero-filled daily series and the top referers for the
-// last days days, grouped by calendar days in loc.
-func (s *Store) LinkStats(ctx context.Context, linkID int64, days int, loc *time.Location) (LinkStats, error) {
-	if loc == nil {
-		loc = time.UTC
-	}
-	now := time.Now().In(loc)
-	since := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc).
-		AddDate(0, 0, -(days - 1))
-	sinceUTC := since.UTC()
-
-	daily := make([]DailyCount, 0, days)
-	rows, err := s.pool.Query(ctx, `
-		SELECT to_char((clicked_at AT TIME ZONE $3)::date, 'YYYY-MM-DD') AS day, count(*)
-		FROM clicks
-		WHERE link_id = $1 AND clicked_at >= $2
-		GROUP BY 1
-		ORDER BY 1`, linkID, sinceUTC, loc.String())
-	if err != nil {
-		return LinkStats{}, fmt.Errorf("daily clicks: %w", err)
-	}
-	defer rows.Close()
-
-	counts := make(map[string]int64, days)
-	for rows.Next() {
-		var day string
-		var count int64
-		if err := rows.Scan(&day, &count); err != nil {
-			return LinkStats{}, fmt.Errorf("scan daily clicks: %w", err)
-		}
-		counts[day] = count
-	}
-	if err := rows.Err(); err != nil {
-		return LinkStats{}, fmt.Errorf("daily clicks: %w", err)
-	}
-	for i := range days {
-		day := since.AddDate(0, 0, i).Format("2006-01-02")
-		daily = append(daily, DailyCount{Date: day, Clicks: counts[day]})
-	}
-
-	refererRows, err := s.pool.Query(ctx, `
-		SELECT referer, count(*) AS clicks
-		FROM clicks
-		WHERE link_id = $1 AND clicked_at >= $2
-		GROUP BY referer
-		ORDER BY clicks DESC, referer ASC
-		LIMIT 8`, linkID, sinceUTC)
-	if err != nil {
-		return LinkStats{}, fmt.Errorf("top referers: %w", err)
-	}
-	defer refererRows.Close()
-
-	referers := make([]RefererCount, 0, 8)
-	for refererRows.Next() {
-		var referer string
-		var clicks int64
-		if err := refererRows.Scan(&referer, &clicks); err != nil {
-			return LinkStats{}, fmt.Errorf("scan referer: %w", err)
-		}
-		referers = append(referers, RefererCount{Referer: referer, Clicks: clicks})
-	}
-	if err := refererRows.Err(); err != nil {
-		return LinkStats{}, fmt.Errorf("top referers: %w", err)
-	}
-
-	return LinkStats{Daily: daily, Referers: referers}, nil
 }
 
 func (s *Store) linkFromRow(row pgx.Row, operation string) (Link, error) {

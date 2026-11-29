@@ -7,8 +7,6 @@ import type {
   IPSource,
   Link,
   LinkList,
-  LinkStats,
-  Overview,
   SetupStatus,
   Stats,
   StatsRange,
@@ -101,9 +99,14 @@ export const api = {
       body: JSON.stringify(password ? { username, password } : { username }),
     }),
 
-  overview: () => request<Overview>('/api/overview'),
-
-  stats: (range: StatsRange) => request<Stats>(`/api/stats?range=${range}`),
+  stats: (range: StatsRange, page: number, perPage: number) => {
+    const params = new URLSearchParams({
+      range,
+      page: String(page),
+      per_page: String(perPage),
+    })
+    return request<Stats>(`/api/stats?${params.toString()}`)
+  },
 
   listLinks: (page: number, perPage: number, query: string, domainID = 0) => {
     const params = new URLSearchParams({
@@ -135,8 +138,6 @@ export const api = {
     request<{ ok: boolean }>(`/api/links/${id}`, {
       method: 'DELETE',
     }),
-
-  linkStats: (id: number, days = 30) => request<LinkStats>(`/api/links/${id}/stats?days=${days}`),
 
   listDomains: () => request<Domain[]>('/api/domains'),
 

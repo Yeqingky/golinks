@@ -16,7 +16,6 @@ import (
 	"github.com/Yeqingky/golinks/internal/cache"
 	"github.com/Yeqingky/golinks/internal/clicklog"
 	"github.com/Yeqingky/golinks/internal/geoip"
-	"github.com/Yeqingky/golinks/internal/orphanlog"
 	"github.com/Yeqingky/golinks/internal/session"
 	"github.com/Yeqingky/golinks/internal/store"
 	"github.com/gin-gonic/gin"
@@ -34,7 +33,6 @@ type Deps struct {
 	Store    *store.Store
 	Cache    cache.Cache
 	Clicks   *clicklog.Recorder
-	Orphans  *orphanlog.Recorder
 	Auth     *auth.Service
 	Logger   *slog.Logger
 	WebFS    fs.FS
@@ -48,7 +46,6 @@ type Server struct {
 	store      *store.Store
 	cache      cache.Cache
 	clicks     *clicklog.Recorder
-	orphans    *orphanlog.Recorder
 	auth       *auth.Service
 	logger     *slog.Logger
 	fileServer http.Handler
@@ -75,7 +72,6 @@ func NewRouter(deps Deps) (*gin.Engine, error) {
 		store:       deps.Store,
 		cache:       deps.Cache,
 		clicks:      deps.Clicks,
-		orphans:     deps.Orphans,
 		auth:        deps.Auth,
 		logger:      logger,
 		fileServer:  http.FileServer(http.FS(deps.WebFS)),
@@ -124,13 +120,11 @@ func NewRouter(deps Deps) (*gin.Engine, error) {
 	protected.POST("/auth/logout", s.logout)
 	protected.GET("/auth/me", s.me)
 	protected.PUT("/account", s.updateAccount)
-	protected.GET("/overview", s.overview)
 	protected.GET("/stats", s.stats)
 	protected.GET("/links", s.listLinks)
 	protected.POST("/links", s.createLink)
 	protected.PATCH("/links/:id", s.updateLink)
 	protected.DELETE("/links/:id", s.deleteLink)
-	protected.GET("/links/:id/stats", s.linkStats)
 	protected.GET("/domains", s.listDomains)
 	protected.POST("/domains", s.createDomain)
 	protected.PATCH("/domains/:id", s.updateDomain)

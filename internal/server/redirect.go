@@ -12,7 +12,6 @@ import (
 
 	"github.com/Yeqingky/golinks/internal/cache"
 	"github.com/Yeqingky/golinks/internal/clientip"
-	"github.com/Yeqingky/golinks/internal/orphanlog"
 	"github.com/Yeqingky/golinks/internal/store"
 	"github.com/gin-gonic/gin"
 )
@@ -155,21 +154,21 @@ func (s *Server) shortLink(c *gin.Context) {
 	settings := s.currentSettings()
 	snapshot = snapshotFromLink(link, settings)
 	if link.MaxClicks != nil {
-		info := s.clickInfo(c)
-		if s.geo != nil {
-			country := s.geo.Lookup(info.IP)
-			info.CountryCode = country.Code
-			info.CountryName = country.Name
-		}
-		allowed, err := s.store.RecordClick(c.Request.Context(), code, info)
+		allowed, err := s.store.ReserveClick(c.Request.Context(), code)
 		if err != nil {
-			s.logger.Error("record limited click failed", "code", code, "error", err)
+			s.logger.Error("reserve limited click failed", "code", code, "error", err)
 			s.serviceUnavailablePage(c)
 			return
 		}
 		if !allowed {
+			if err := s.cache.Delete(c.Request.Context(), code); err != nil {
+				s.logger.Warn("evict inactive link cache failed", "code", code, "error", err)
+			}
 			s.handleInvalidShortLink(c, host)
 			return
+		}
+		if s.clicks != nil {
+			s.clicks.EnqueueReserved(code, s.clickInfo(c))
 		}
 		s.redirectLink(c, snapshot)
 		return
@@ -264,6 +263,7 @@ func (s *Server) enqueueClick(c *gin.Context, code string) {
 func (s *Server) clickInfo(c *gin.Context) store.ClickInfo {
 	settings := s.currentSettings()
 	return store.ClickInfo{
+		ClickedAt: time.Now(),
 		Referer:   cut(c.GetHeader("Referer"), 1024),
 		UserAgent: cut(c.GetHeader("User-Agent"), 512),
 		IP:        cut(clientip.Resolve(c.Request, settings.IPSource), 64),
@@ -271,27 +271,9 @@ func (s *Server) clickInfo(c *gin.Context) store.ClickInfo {
 }
 
 func (s *Server) renderNotFound(c *gin.Context, domain *cache.Domain, page string, status int) {
-	s.recordOrphan(c, domain, status)
 	c.Header("Cache-Control", "no-store")
 	c.Header("X-Robots-Tag", "noindex, nofollow")
 	c.Data(status, "text/html; charset=utf-8", []byte(page))
-}
-
-func (s *Server) recordOrphan(c *gin.Context, domain *cache.Domain, status int) {
-	settings := s.currentSettings()
-	if !settings.RecordOrphans || domain == nil || s.orphans == nil {
-		return
-	}
-	ip := clientip.Resolve(c.Request, settings.IPSource)
-	s.orphans.Enqueue(orphanlog.Request{
-		DomainID:   domain.ID,
-		Host:       domain.Host,
-		Path:       cut(c.Request.URL.RequestURI(), 2048),
-		StatusCode: status,
-		IP:         cut(ip, 64),
-		Referer:    cut(c.GetHeader("Referer"), 1024),
-		UserAgent:  cut(c.GetHeader("User-Agent"), 512),
-	})
 }
 
 func (s *Server) serviceUnavailablePage(c *gin.Context) {

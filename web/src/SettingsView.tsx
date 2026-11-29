@@ -22,8 +22,6 @@ interface SettingsForm {
   codeUppercase: boolean
   codeLowercase: boolean
   codeFilter: string
-  recordOrphans: boolean
-  orphanRetentionDays: string
   defaultRedirectStatus: number
   redisMaxMemory: string
 }
@@ -50,8 +48,6 @@ function toForm(settings: AppSettings): SettingsForm {
     codeUppercase: settings.code_uppercase,
     codeLowercase: settings.code_lowercase,
     codeFilter: settings.code_filter,
-    recordOrphans: settings.record_orphans,
-    orphanRetentionDays: String(settings.orphan_retention_days),
     defaultRedirectStatus: settings.default_redirect_status,
     redisMaxMemory: String(settings.redis_max_memory_mb),
   }
@@ -64,7 +60,6 @@ export function SettingsView({ onUnauthorized }: SettingsViewProps) {
   const maxId = useId()
   const filterId = useId()
   const statusId = useId()
-  const retentionId = useId()
   const redisId = useId()
 
   const [form, setForm] = useState<SettingsForm | null>(null)
@@ -139,11 +134,6 @@ export function SettingsView({ onUnauthorized }: SettingsViewProps) {
       notify('Redis 内存上限超出范围.', 'error')
       return
     }
-    const retention = Number(form.orphanRetentionDays)
-    if (!Number.isInteger(retention) || retention < 1 || retention > 3650) {
-      notify('孤立请求保留天数需在 1-3650 之间.', 'error')
-      return
-    }
 
     setSubmitting(true)
     setError('')
@@ -156,8 +146,6 @@ export function SettingsView({ onUnauthorized }: SettingsViewProps) {
         code_uppercase: form.codeUppercase,
         code_lowercase: form.codeLowercase,
         code_filter: form.codeFilter,
-        record_orphans: form.recordOrphans,
-        orphan_retention_days: retention,
         default_redirect_status: form.defaultRedirectStatus,
         redis_max_memory_mb: memory,
       }
@@ -263,40 +251,20 @@ export function SettingsView({ onUnauthorized }: SettingsViewProps) {
           </Card>
 
           <Card className="p-4 sm:p-5">
-            <h2 className="mb-4 text-sm font-semibold text-ink">重定向与记录</h2>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <Label htmlFor={statusId}>默认重定向状态</Label>
-                <Select
-                  id={statusId}
-                  value={String(form.defaultRedirectStatus)}
-                  onChange={(event) => edit({ defaultRedirectStatus: Number(event.target.value) })}
-                >
-                  {redirectStatuses.map((status) => (
-                    <option key={status} value={String(status)}>
-                      {status}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <Label htmlFor={retentionId}>孤立请求保留天数</Label>
-                <Input
-                  id={retentionId}
-                  type="number"
-                  min={1}
-                  max={3650}
-                  value={form.orphanRetentionDays}
-                  onChange={(event) => edit({ orphanRetentionDays: event.target.value })}
-                />
-              </div>
-            </div>
-            <div className="mt-4">
-              <CheckboxField
-                label="记录孤立请求"
-                checked={form.recordOrphans}
-                onChange={(recordOrphans) => edit({ recordOrphans })}
-              />
+            <h2 className="mb-4 text-sm font-semibold text-ink">重定向</h2>
+            <div className="max-w-xs">
+              <Label htmlFor={statusId}>默认重定向状态</Label>
+              <Select
+                id={statusId}
+                value={String(form.defaultRedirectStatus)}
+                onChange={(event) => edit({ defaultRedirectStatus: Number(event.target.value) })}
+              >
+                {redirectStatuses.map((status) => (
+                  <option key={status} value={String(status)}>
+                    {status}
+                  </option>
+                ))}
+              </Select>
             </div>
           </Card>
 

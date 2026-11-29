@@ -16,8 +16,6 @@ type Settings struct {
 	CodeUppercase         bool   `json:"code_uppercase"`
 	CodeLowercase         bool   `json:"code_lowercase"`
 	CodeFilter            string `json:"code_filter"`
-	RecordOrphans         bool   `json:"record_orphans"`
-	OrphanRetentionDays   int    `json:"orphan_retention_days"`
 	DefaultRedirectStatus int    `json:"default_redirect_status"`
 	RedisMaxMemoryMB      int    `json:"redis_max_memory_mb"`
 }
@@ -33,8 +31,6 @@ func DefaultSettings() Settings {
 		CodeUppercase:         false,
 		CodeLowercase:         true,
 		CodeFilter:            "",
-		RecordOrphans:         true,
-		OrphanRetentionDays:   14,
 		DefaultRedirectStatus: 302,
 		RedisMaxMemoryMB:      200,
 	}
@@ -42,8 +38,8 @@ func DefaultSettings() Settings {
 
 const settingsColumns = `
 	ip_source, code_min_length, code_max_length, code_digits,
-	code_uppercase, code_lowercase, code_filter, record_orphans,
-	orphan_retention_days, default_redirect_status, redis_max_memory_mb`
+	code_uppercase, code_lowercase, code_filter,
+	default_redirect_status, redis_max_memory_mb`
 
 // GetSettings returns the singleton settings row.
 func (s *Store) GetSettings(ctx context.Context) (Settings, error) {
@@ -61,15 +57,13 @@ func (s *Store) UpdateSettings(ctx context.Context, settings Settings) (Settings
 		UPDATE app_settings
 		SET ip_source = $1, code_min_length = $2, code_max_length = $3,
 			code_digits = $4, code_uppercase = $5, code_lowercase = $6,
-			code_filter = $7, record_orphans = $8, orphan_retention_days = $9,
-			default_redirect_status = $10, redis_max_memory_mb = $11,
-			updated_at = now()
+			code_filter = $7, default_redirect_status = $8,
+			redis_max_memory_mb = $9, updated_at = now()
 		WHERE id = 1
 		RETURNING `+settingsColumns,
 		settings.IPSource, settings.CodeMinLength, settings.CodeMaxLength,
 		settings.CodeDigits, settings.CodeUppercase, settings.CodeLowercase,
-		settings.CodeFilter, settings.RecordOrphans, settings.OrphanRetentionDays,
-		settings.DefaultRedirectStatus, settings.RedisMaxMemoryMB,
+		settings.CodeFilter, settings.DefaultRedirectStatus, settings.RedisMaxMemoryMB,
 	)
 	updated, err := scanSettings(row)
 	if err != nil {
@@ -83,8 +77,7 @@ func scanSettings(row pgx.Row) (Settings, error) {
 	err := row.Scan(
 		&settings.IPSource, &settings.CodeMinLength, &settings.CodeMaxLength,
 		&settings.CodeDigits, &settings.CodeUppercase, &settings.CodeLowercase,
-		&settings.CodeFilter, &settings.RecordOrphans, &settings.OrphanRetentionDays,
-		&settings.DefaultRedirectStatus, &settings.RedisMaxMemoryMB,
+		&settings.CodeFilter, &settings.DefaultRedirectStatus, &settings.RedisMaxMemoryMB,
 	)
 	return settings, err
 }
